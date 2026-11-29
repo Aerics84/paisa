@@ -242,6 +242,7 @@ export const en = {
   "dashboard.thisMonth": "This month",
   "dashboard.sinceJanuary": "Since January 1",
   "dashboard.lastTwelveMonths": "Last 12 months",
+  "dashboard.total": "Total",
   "dashboard.postedMoneyFlow": "Posted money flow",
   "dashboard.openYearlyFlow": "Open yearly flow",
   "dashboard.noPostedFlows": "No posted flows to chart.",

@@ -19,6 +19,7 @@
     type MonthlyReviewResponse
   } from "$lib/monthly_review";
   import { networthComposition, networthDeltas, totalLiabilities } from "$lib/networth_summary";
+  import { nearestIndex, tooltipAlign, tooltipPercent } from "$lib/chart_hover";
   import { createFlowRenderController, flowSignature, flowState } from "$lib/preview_flow";
   import { getDashboard } from "$lib/api/dashboard";
   import { getLiabilityBalance } from "$lib/api/liabilities";
@@ -272,6 +273,19 @@
         y: ratio * height
       };
     });
+  }
+
+  function valueToY(value: number, min: number, max: number, height: number) {
+    const spread = max - min || 1;
+    return ((max - value) / spread) * height;
+  }
+
+  function hoverIndexFromEvent(event: PointerEvent, count: number): number | null {
+    const rect = (event.currentTarget as SVGGraphicsElement).getBoundingClientRect();
+    if (rect.width <= 0) {
+      return null;
+    }
+    return nearestIndex((event.clientX - rect.left) / rect.width, count);
   }
 
   function pathForValues(
@@ -571,6 +585,64 @@
     }
   }
 
+  let networthHoverIndex = $state<number | null>(null);
+  let checkingHoverIndex = $state<number | null>(null);
+
+  let networthHover = $derived.by(() => {
+    const index = networthHoverIndex;
+    const count = monthlyNetworth.length;
+    if (index == null || index >= count) {
+      return null;
+    }
+    const value = networthSeries[index];
+    if (!Number.isFinite(value)) {
+      return null;
+    }
+    return {
+      x: count > 1 ? (index / (count - 1)) * 420 : 210,
+      y: valueToY(value, networthMin, networthMax, heroChartHeight),
+      left: tooltipPercent(index, count),
+      align: tooltipAlign(index, count),
+      label: dayjs(monthlyNetworth[index].date).format("MMM YYYY"),
+      value
+    };
+  });
+
+  let checkingHover = $derived.by(() => {
+    const index = checkingHoverIndex;
+    const count = checkingMonths.length;
+    if (index == null || index >= count) {
+      return null;
+    }
+
+    const points = checkingAccountSeries
+      .map((series) => {
+        const value = series.values[index];
+        return value == null
+          ? null
+          : {
+              label: series.label,
+              color: series.color,
+              value,
+              y: valueToY(value, checkingMin, checkingMax, heroChartHeight)
+            };
+      })
+      .filter((point): point is NonNullable<typeof point> => point != null);
+
+    if (!points.length) {
+      return null;
+    }
+
+    return {
+      x: count > 1 ? (index / (count - 1)) * 420 : 210,
+      left: tooltipPercent(index, count),
+      align: tooltipAlign(index, count),
+      label: formatMonthLabel(checkingMonths[index]),
+      points,
+      total: _.sumBy(points, (point) => point.value)
+    };
+  });
+
   let recentExpenseTotals = $derived(
     _.chain(cashFlows)
       .takeRight(3)
@@ -831,6 +903,10 @@
                       <svg
                         viewBox={`0 0 420 ${heroChartHeight}`}
                         class="paisa-sparkline paisa-sparkline--hero"
+                        role="img"
+                        aria-label={`${$t("dashboard.netWorth")}: ${formatCurrencyWithSymbol(
+                          currentNetworthValue
+                        )}`}
                       >
                         {#each networthValueTicks as tick}
                           <line
@@ -852,7 +928,51 @@
                           class="is-equity"
                           vector-effect="non-scaling-stroke"
                         />
+                        {#if networthHover}
+                          <line
+                            class="paisa-sparkline__guide"
+                            x1={networthHover.x}
+                            y1="0"
+                            x2={networthHover.x}
+                            y2={heroChartHeight}
+                          />
+                          <circle
+                            class="paisa-sparkline__point"
+                            cx={networthHover.x}
+                            cy={networthHover.y}
+                            r="4"
+                          />
+                        {/if}
+                        <rect
+                          role="presentation"
+                          class="paisa-sparkline__surface"
+                          x="0"
+                          y="0"
+                          width="420"
+                          height={heroChartHeight}
+                          onpointermove={(event) =>
+                            (networthHoverIndex = hoverIndexFromEvent(
+                              event,
+                              monthlyNetworth.length
+                            ))}
+                          onpointerleave={() => (networthHoverIndex = null)}
+                          onpointercancel={() => (networthHoverIndex = null)}
+                        />
                       </svg>
+                      {#if networthHover}
+                        <div
+                          class="paisa-chart-tooltip"
+                          class:is-start={networthHover.align === "start"}
+                          class:is-end={networthHover.align === "end"}
+                          aria-hidden="true"
+                          style={networthHover.align === "center"
+                            ? `left: ${networthHover.left}%`
+                            : undefined}
+                        >
+                          <span class="paisa-chart-tooltip__month">{networthHover.label}</span>
+                          <strong>{formatCurrencyWithSymbol(networthHover.value)}</strong>
+                        </div>
+                      {/if}
                       <div class="paisa-spark-card__x-axis">
                         {#each networthDateTicks as label}
                           <span>{label}</span>
@@ -892,6 +1012,10 @@
                       <svg
                         viewBox={`0 0 420 ${heroChartHeight}`}
                         class="paisa-sparkline paisa-sparkline--hero"
+                        role="img"
+                        aria-label={`${$t("dashboard.checking")}: ${formatCurrencyWithSymbol(
+                          checkingTotal
+                        )}`}
                       >
                         {#each checkingValueTicks as tick}
                           <line
@@ -915,7 +1039,66 @@
                             vector-effect="non-scaling-stroke"
                           />
                         {/each}
+                        {#if checkingHover}
+                          <line
+                            class="paisa-sparkline__guide"
+                            x1={checkingHover.x}
+                            y1="0"
+                            x2={checkingHover.x}
+                            y2={heroChartHeight}
+                          />
+                          {#each checkingHover.points as point}
+                            <circle
+                              class="paisa-sparkline__point"
+                              style={`stroke: ${point.color}`}
+                              cx={checkingHover.x}
+                              cy={point.y}
+                              r="4"
+                            />
+                          {/each}
+                        {/if}
+                        <rect
+                          role="presentation"
+                          class="paisa-sparkline__surface"
+                          x="0"
+                          y="0"
+                          width="420"
+                          height={heroChartHeight}
+                          onpointermove={(event) =>
+                            (checkingHoverIndex = hoverIndexFromEvent(
+                              event,
+                              checkingMonths.length
+                            ))}
+                          onpointerleave={() => (checkingHoverIndex = null)}
+                          onpointercancel={() => (checkingHoverIndex = null)}
+                        />
                       </svg>
+                      {#if checkingHover}
+                        <div
+                          class="paisa-chart-tooltip"
+                          class:is-start={checkingHover.align === "start"}
+                          class:is-end={checkingHover.align === "end"}
+                          aria-hidden="true"
+                          style={checkingHover.align === "center"
+                            ? `left: ${checkingHover.left}%`
+                            : undefined}
+                        >
+                          <span class="paisa-chart-tooltip__month">{checkingHover.label}</span>
+                          {#each checkingHover.points as point}
+                            <span class="paisa-chart-tooltip__row">
+                              <i style={`background: ${point.color}`}></i>
+                              {point.label}
+                              <b>{formatCurrencyWithSymbol(point.value)}</b>
+                            </span>
+                          {/each}
+                          {#if checkingHover.points.length > 1}
+                            <span class="paisa-chart-tooltip__row is-total">
+                              {$t("dashboard.total")}
+                              <b>{formatCurrencyWithSymbol(checkingHover.total)}</b>
+                            </span>
+                          {/if}
+                        </div>
+                      {/if}
                       <div class="paisa-spark-card__x-axis">
                         {#each checkingDateTicks as label}
                           <span>{label}</span>

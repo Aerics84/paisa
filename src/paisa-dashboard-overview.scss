@@ -405,6 +405,96 @@
 .paisa-spark-card__plot {
   display: grid;
   gap: 0.5rem;
+  position: relative;
+}
+
+.paisa-sparkline__surface {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.paisa-sparkline__guide {
+  stroke: var(--app-border-strong);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.paisa-sparkline__point {
+  fill: var(--app-surface);
+  stroke: var(--app-accent);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.paisa-chart-tooltip {
+  position: absolute;
+  top: 0.35rem;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 0.6rem;
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-soft);
+  color: var(--dashboard-text-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.paisa-chart-tooltip.is-start {
+  left: 0;
+  transform: none;
+}
+
+.paisa-chart-tooltip.is-end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.paisa-chart-tooltip__month {
+  color: var(--dashboard-text-subtle);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+}
+
+.paisa-chart-tooltip strong {
+  color: var(--dashboard-text-strong);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.paisa-chart-tooltip__row {
+  display: grid;
+  grid-template-columns: 0.45rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--dashboard-text-muted);
+}
+
+.paisa-chart-tooltip__row i {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  display: block;
+}
+
+.paisa-chart-tooltip__row b {
+  color: var(--dashboard-text-strong);
+  font-weight: 600;
+}
+
+.paisa-chart-tooltip__row.is-total {
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-top: 1px solid var(--app-border);
+  padding-top: 0.2rem;
+  margin-top: 0.1rem;
+  color: var(--dashboard-text-subtle);
 }
 
 .paisa-spark-card__empty,
@@ -420,11 +510,15 @@
 }
 
 .paisa-spark-card__x-axis {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  justify-content: space-between;
   gap: 0.35rem;
   color: var(--dashboard-text-subtle);
   font-size: 0.78rem;
+}
+
+.paisa-spark-card__x-axis span:first-child {
+  text-align: left;
 }
 
 .paisa-spark-card__x-axis span:last-child {

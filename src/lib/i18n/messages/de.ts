@@ -250,6 +250,7 @@ export const de: Record<EnMessageKey, string> = {
   "dashboard.thisMonth": "Diesen Monat",
   "dashboard.sinceJanuary": "Seit 1. Januar",
   "dashboard.lastTwelveMonths": "Letzte 12 Monate",
+  "dashboard.total": "Summe",
   "dashboard.postedMoneyFlow": "Gebuchter Geldfluss",
   "dashboard.openYearlyFlow": "Jährlichen Fluss öffnen",
   "dashboard.noPostedFlows": "Keine gebuchten Flüsse für das Diagramm.",
