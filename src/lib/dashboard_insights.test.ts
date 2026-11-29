@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import dayjs from "dayjs";
-import { buildInsights, calmState, type InsightInput } from "./dashboard_insights";
+import {
+  buildInsights,
+  calmState,
+  comparisonCoverage,
+  type InsightInput
+} from "./dashboard_insights";
 
 const month = (
   m: string,
@@ -18,6 +23,8 @@ const month = (
 const baseInput: InsightInput = {
   month: "2022-03",
   isCurrentMonth: true,
+  hasIncome: true,
+  hasExpenses: true,
   comparisons: [
     month("2021-12", 2000, 500),
     month("2022-01", 2000, 500),
@@ -28,6 +35,56 @@ const baseInput: InsightInput = {
   networthPoints: [],
   now: dayjs("2022-03-20")
 };
+
+describe("missing postings", () => {
+  test("does not report expenses or savings when expenses were not booked", () => {
+    const result = buildInsights({
+      ...baseInput,
+      hasExpenses: false,
+      comparisons: [
+        month("2021-12", 2000, 500),
+        month("2022-01", 2000, 500),
+        month("2022-02", 2000, 500),
+        month("2022-03", 2000, 0)
+      ]
+    });
+
+    expect(result.some((insight) => insight.rule === "expense-shift")).toBe(false);
+    expect(result.some((insight) => insight.rule === "savings-rate")).toBe(false);
+    expect(result.some((insight) => insight.rule === "group-spike")).toBe(false);
+  });
+
+  test("does not report income when income was not booked", () => {
+    const result = buildInsights({
+      ...baseInput,
+      hasIncome: false,
+      comparisons: [
+        month("2021-12", 2000, 500),
+        month("2022-01", 2000, 500),
+        month("2022-02", 2000, 500),
+        month("2022-03", 0, 500)
+      ]
+    });
+
+    expect(result.some((insight) => insight.rule === "income-shift")).toBe(false);
+    expect(result.some((insight) => insight.rule === "savings-rate")).toBe(false);
+  });
+
+  test("still reports the expense side when only income is missing", () => {
+    const result = buildInsights({
+      ...baseInput,
+      hasIncome: false,
+      comparisons: [
+        month("2021-12", 2000, 500),
+        month("2022-01", 2000, 500),
+        month("2022-02", 2000, 500),
+        month("2022-03", 0, 1500)
+      ]
+    });
+
+    expect(result.some((insight) => insight.rule === "expense-shift")).toBe(true);
+  });
+});
 
 describe("insight baseline", () => {
   test("fires an expense shift only with at least three comparable months", () => {
@@ -204,17 +261,39 @@ describe("time based insights", () => {
 });
 
 describe("calm state", () => {
+  const covered = {
+    hasIncome: true,
+    hasExpenses: true,
+    incomeComparable: true,
+    expenseComparable: true,
+    savingsComparable: true
+  };
+
   test("says nothing reassuring about metrics without data", () => {
-    expect(calmState({ hasIncome: true, hasExpenses: true })).toBe("all-clear");
-    expect(calmState({ hasIncome: false, hasExpenses: true })).toBe("missing-income");
-    expect(calmState({ hasIncome: true, hasExpenses: false })).toBe("missing-expenses");
-    expect(calmState({ hasIncome: false, hasExpenses: false })).toBe("missing-both");
+    expect(calmState(covered)).toBe("all-clear");
+    expect(calmState({ ...covered, hasIncome: false })).toBe("missing-income");
+    expect(calmState({ ...covered, hasExpenses: false })).toBe("missing-expenses");
+    expect(calmState({ ...covered, hasIncome: false, hasExpenses: false })).toBe("missing-both");
   });
 
   test("does not claim a usual range without enough comparison months", () => {
-    expect(calmState({ hasIncome: true, hasExpenses: true, hasHistory: false })).toBe(
-      "insufficient-history"
-    );
-    expect(calmState({ hasIncome: true, hasExpenses: true, hasHistory: true })).toBe("all-clear");
+    expect(calmState({ ...covered, incomeComparable: false })).toBe("insufficient-history");
+    expect(calmState({ ...covered, expenseComparable: false })).toBe("insufficient-history");
+    expect(calmState({ ...covered, savingsComparable: false })).toBe("insufficient-history");
+  });
+
+  test("counts comparison months per metric", () => {
+    const comparisons = [
+      month("2021-12", 2000, 0),
+      month("2022-01", 2000, 0),
+      month("2022-02", 2000, 500),
+      month("2022-03", 2000, 500)
+    ];
+
+    expect(comparisonCoverage(comparisons)).toEqual({
+      income: true,
+      expenses: false,
+      savingsRate: true
+    });
   });
 });

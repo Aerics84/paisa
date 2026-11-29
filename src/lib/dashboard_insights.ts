@@ -17,7 +17,10 @@ export type InsightTone = "positive" | "warning" | "negative";
 export interface InsightCandidate {
   rule: InsightRule;
   tone: InsightTone;
-  /** Deviation divided by its threshold, so a firing rule always scores >= 1. */
+  /**
+   * Deviation divided by its threshold. Comparison rules score >= 1 when they
+   * fire; the budget rule also emits a near-limit candidate below 1.
+   */
   score: number;
   /** Absolute amount in the ledger currency, used as the tie-break. */
   weight: number;
@@ -39,6 +42,10 @@ export interface InsightCandidate {
 export interface InsightInput {
   month: string;
   isCurrentMonth: boolean;
+  /** Whether the selected month has income postings at all. */
+  hasIncome: boolean;
+  /** Whether the selected month has non-tax expense postings at all. */
+  hasExpenses: boolean;
   /** Seven months, the selected one last, all cut off at the same day. */
   comparisons: MonthlyComparison[];
   budget?: Budget;
@@ -65,31 +72,56 @@ const RULE_ORDER: InsightRule[] = [
 
 /**
  * What the quiet state may claim. "All clear" needs postings on both sides and
- * at least three comparable months; without that history nothing was compared.
+ * a baseline for every compared metric; otherwise the sentence would cover a
+ * metric that was never compared.
  */
 export function calmState(input: {
   hasIncome: boolean;
   hasExpenses: boolean;
-  hasHistory?: boolean;
+  incomeComparable: boolean;
+  expenseComparable: boolean;
+  savingsComparable: boolean;
 }): CalmState {
-  if (input.hasHistory === false) {
-    return "insufficient-history";
-  }
-  if (input.hasIncome && input.hasExpenses) {
-    return "all-clear";
-  }
   if (!input.hasIncome && !input.hasExpenses) {
     return "missing-both";
   }
-  return input.hasIncome ? "missing-expenses" : "missing-income";
+  if (!input.hasIncome) {
+    return "missing-income";
+  }
+  if (!input.hasExpenses) {
+    return "missing-expenses";
+  }
+  if (!input.incomeComparable || !input.expenseComparable || !input.savingsComparable) {
+    return "insufficient-history";
+  }
+  return "all-clear";
 }
 
-/** Whether the comparison series can support a verdict for this month. */
-export function hasComparisonHistory(comparisons: MonthlyComparison[]): boolean {
+export interface ComparisonCoverage {
+  income: boolean;
+  expenses: boolean;
+  savingsRate: boolean;
+}
+
+/**
+ * Which metrics have enough comparable history to be judged. The baseline is
+ * the months before the selected one; a month only counts when it had a value
+ * for that metric.
+ */
+export function comparisonCoverage(comparisons: MonthlyComparison[]): ComparisonCoverage {
   if (comparisons.length < 2) {
-    return false;
+    return { income: false, expenses: false, savingsRate: false };
   }
-  return comparisons.slice(0, -1).filter((point) => point.available).length >= MIN_BASELINE_MONTHS;
+
+  const prior = comparisons.slice(0, -1).filter((point) => point.available);
+  const withIncome = prior.filter((point) => point.income > 0).length;
+  const withExpenses = prior.filter((point) => point.expense > 0).length;
+
+  return {
+    income: withIncome >= MIN_BASELINE_MONTHS,
+    expenses: withExpenses >= MIN_BASELINE_MONTHS,
+    savingsRate: withIncome >= MIN_BASELINE_MONTHS
+  };
 }
 
 function mean(values: number[]): number {
@@ -393,12 +425,17 @@ export function buildInsights(input: InsightInput): InsightCandidate[] {
 
   if (comparable) {
     const { current, prior } = comparable;
-    candidates.push(
-      ...groupSpike(input, prior, current),
-      ...expenseShift(input, prior, current),
-      ...incomeShift(input, prior, current),
-      ...savingsRate(input, prior, current)
-    );
+    // A side without postings has no value to compare. Its zero is missing
+    // data, not a real drop, so the rules for that side stay silent.
+    if (input.hasExpenses) {
+      candidates.push(...groupSpike(input, prior, current), ...expenseShift(input, prior, current));
+    }
+    if (input.hasIncome) {
+      candidates.push(...incomeShift(input, prior, current));
+      if (input.hasExpenses) {
+        candidates.push(...savingsRate(input, prior, current));
+      }
+    }
   }
 
   candidates.push(...budgetOvershoot(input), ...recurringOverdue(input), ...networthJump(input));

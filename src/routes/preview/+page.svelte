@@ -23,7 +23,7 @@
   import {
     buildInsights,
     calmState,
-    hasComparisonHistory,
+    comparisonCoverage,
     type InsightCandidate
   } from "$lib/dashboard_insights";
   import {
@@ -660,7 +660,10 @@
           ),
           description: $t("dashboard.insight.networthJumpBody", {
             amount: money(candidate.amount),
-            market: money(activeMonthlyReview?.investment_market_movement),
+            market:
+              activeMonthlyReview?.performance_state === "ready"
+                ? money(activeMonthlyReview.investment_market_movement)
+                : $t("common.notAvailable"),
             contributions: money(activeMonthlyReview?.investment_contributions)
           }),
           deltaLabel: money(candidate.amount)
@@ -673,6 +676,8 @@
       ? buildInsights({
           month: monthKey,
           isCurrentMonth: monthKey === now().format("YYYY-MM"),
+          hasIncome: activeMonthlyReview.has_income_postings,
+          hasExpenses: activeMonthlyReview.has_expense_postings,
           comparisons: activeMonthlyReview.comparison_trend ?? [],
           budget: currentBudget,
           sequences: recurringSequences,
@@ -697,10 +702,13 @@
       return null;
     }
 
+    const coverage = comparisonCoverage(activeMonthlyReview.comparison_trend ?? []);
     const state = calmState({
       hasIncome: activeMonthlyReview.has_income_postings,
       hasExpenses: activeMonthlyReview.has_expense_postings,
-      hasHistory: hasComparisonHistory(activeMonthlyReview.comparison_trend ?? [])
+      incomeComparable: coverage.income,
+      expenseComparable: coverage.expenses,
+      savingsComparable: coverage.savingsRate
     });
 
     switch (state) {
@@ -923,15 +931,17 @@
                         >
                       {/if}
                     </div>
-                    <div class="paisa-hero-composition__bar">
-                      {#each networthSummary.slices.filter((slice) => slice.barShare > 0) as slice}
-                        <i
-                          class:is-checking={slice.key === "checking"}
-                          class:is-liabilities={slice.key === "liabilities"}
-                          style={`width: ${slice.barShare * 100}%`}
-                        ></i>
-                      {/each}
-                    </div>
+                    {#if networthSummary.grossAssets > 0}
+                      <div class="paisa-hero-composition__bar">
+                        {#each networthSummary.slices.filter((slice) => slice.barShare > 0) as slice}
+                          <i
+                            class:is-checking={slice.key === "checking"}
+                            class:is-liabilities={slice.key === "liabilities"}
+                            style={`width: ${slice.barShare * 100}%`}
+                          ></i>
+                        {/each}
+                      </div>
+                    {/if}
                     <div class="paisa-hero-composition__rows">
                       {#each compositionRows as slice}
                         <div class="paisa-hero-composition__row">
