@@ -13,15 +13,19 @@
     isCurrentMonthlyReview,
     monthlyReviewEndpoint,
     performanceRows,
-    positionLabel,
     positionName,
     shouldApplyMonthlyReview,
     surplusState,
-    trendSeries,
     type MonthlyReviewResponse
   } from "$lib/monthly_review";
   import { networthComposition, networthDeltas, totalLiabilities } from "$lib/networth_summary";
   import { nearestIndex, tooltipAlign, tooltipPercent } from "$lib/chart_hover";
+  import {
+    buildInsights,
+    calmState,
+    hasComparisonHistory,
+    type InsightCandidate
+  } from "$lib/dashboard_insights";
   import {
     createFlowRenderController,
     flowCanvasHeight,
@@ -82,14 +86,6 @@
 
   type InsightTone = "positive" | "warning" | "negative" | "neutral";
 
-  type InsightItem = {
-    title: string;
-    description: string;
-    tone: InsightTone;
-    deltaLabel: string;
-    state: "ready" | "insufficient-data";
-  };
-
   type WidgetState = "ready" | "insufficient-data" | "not-configured";
 
   const heroChartHeight = 190;
@@ -100,6 +96,7 @@
   let availableMonthRange = $state<{ from: dayjs.Dayjs; to: dayjs.Dayjs } | null>(null);
   let goalSummaries = $state<GoalSummary[]>([]);
   let transactionSequences = $state<TransactionSequence[]>([]);
+  let recurringSequences = $state<TransactionSequence[]>([]);
   let transactions = $state<Transaction[]>([]);
   let budgetsByMonth = $state<Record<string, Budget>>({});
   let liabilityBreakdowns = $state<Record<string, LiabilityBreakdown>>({});
@@ -231,10 +228,8 @@
       cashFlows = dashboard.cashFlows;
       goalSummaries = _.sortBy(dashboard.goalSummaries, (goal) => -goal.priority);
       budgetsByMonth = dashboard.budget.budgetsByMonth;
-      transactionSequences = _.take(
-        sortTrantionSequence(enrichTrantionSequence(dashboard.transactionSequences)),
-        12
-      );
+      recurringSequences = enrichTrantionSequence(dashboard.transactionSequences);
+      transactionSequences = _.take(sortTrantionSequence(recurringSequences), 12);
       transactions = latestTransactions(dashboard.transactions || [], 6);
       checkingBalances = dashboard.checkingBalances.asset_breakdowns;
       checkingBalanceTimeline = dashboard.checkingBalanceTimeline || [];
@@ -328,33 +323,6 @@
     );
   }
 
-  function topExpenseGroup(review: MonthlyReviewResponse | null) {
-    if (!review?.flow_graph?.nodes?.length) {
-      return null;
-    }
-
-    const expenses = review.flow_graph.nodes.find((node) => node.name === "Expenses");
-    if (!expenses) {
-      return null;
-    }
-
-    const groups = review.flow_graph.links
-      .filter((link) => link.source === expenses.id)
-      .map((link) => {
-        const target = review.flow_graph.nodes.find((node) => node.id === link.target);
-        if (!target?.name.startsWith("Expenses:") || target.name === "Expenses:Tax") {
-          return null;
-        }
-        return {
-          label: target.name.split(":").slice(1).join(" · "),
-          value: link.value
-        };
-      })
-      .filter((group): group is { label: string; value: number } => group != null);
-
-    return _.maxBy(groups, (group) => group.value) ?? null;
-  }
-
   let monthKey = $derived($month || now().format("YYYY-MM"));
   let selectedMonthLabel = $derived(dayjs(monthKey + "-01").format("MMM YYYY"));
   let activeMonthlyReview = $derived(
@@ -365,7 +333,6 @@
   let reviewPerformance = $derived(performanceRows(activeMonthlyReview));
   let reviewHasActivity = $derived(hasRecordedActivity(activeMonthlyReview));
   let reviewLoading = $derived(monthlyReviewLoading && !activeMonthlyReview);
-  let topExpense = $derived(topExpenseGroup(activeMonthlyReview));
   let currentBudget = $derived(budgetsByMonth[monthKey]);
   let flowTerminalCount = $derived(
     (activeMonthlyReview?.flow_graph?.nodes || []).filter(
@@ -414,95 +381,6 @@
       renderMonthlyFlow(activeMonthlyReview);
     });
   });
-
-  let surplusInsightItem: InsightItem = $derived(
-    !reviewHasActivity || !activeMonthlyReview
-      ? {
-          title: $t("dashboard.noRecordedActivity"),
-          description: $t("dashboard.noPostingsForMonth", { month: selectedMonthLabel }),
-          tone: "neutral",
-          deltaLabel: $t("dashboard.insight.noActivityDelta"),
-          state: "insufficient-data"
-        }
-      : reviewSurplusState === "ready"
-        ? {
-            title:
-              activeMonthlyReview.surplus >= 0
-                ? $t("dashboard.insight.surplusRecorded")
-                : $t("dashboard.insight.deficitRecorded"),
-            description: $t("dashboard.insight.surplusDefinition"),
-            tone: activeMonthlyReview.surplus >= 0 ? "positive" : "negative",
-            deltaLabel: formatCurrencyWithSymbol(activeMonthlyReview.surplus),
-            state: "ready"
-          }
-        : {
-            title:
-              reviewSurplusState === "income-missing"
-                ? $t("dashboard.insight.incomeNotRecorded")
-                : reviewSurplusState === "expense-missing"
-                  ? $t("dashboard.insight.expensesNotRecorded")
-                  : $t("dashboard.insight.noIncomeOrExpenses"),
-            description: $t("dashboard.insight.surplusIncomplete"),
-            tone: "neutral",
-            deltaLabel: $t("dashboard.insight.surplusNotCalculated"),
-            state: "insufficient-data"
-          }
-  );
-
-  let expenseInsightItem: InsightItem = $derived(
-    reviewHasActivity && topExpense
-      ? {
-          title: $t("dashboard.insight.largestExpense", { group: topExpense.label }),
-          description: $t("dashboard.insight.basedOnPostings", { month: selectedMonthLabel }),
-          tone: "neutral",
-          deltaLabel: formatCurrencyWithSymbol(topExpense.value),
-          state: "ready"
-        }
-      : {
-          title: $t("dashboard.insight.noExpenseGroups"),
-          description: reviewHasActivity
-            ? $t("dashboard.insight.noNonTaxExpenses", { month: selectedMonthLabel })
-            : $t("dashboard.noPostingsForMonth", { month: selectedMonthLabel }),
-          tone: "neutral",
-          deltaLabel: $t("dashboard.insight.noExpensesPosted"),
-          state: "insufficient-data"
-        }
-  );
-
-  let investmentInsightItem: InsightItem = $derived(
-    activeMonthlyReview?.performance_state === "ready" && reviewPerformance.best.length
-      ? {
-          title: $t("dashboard.insight.positionLedMonth", {
-            position: positionLabel(reviewPerformance.best[0].account)
-          }),
-          description: reviewPerformance.weakest.length
-            ? $t("dashboard.insight.strongestWeakest", {
-                best: positionLabel(reviewPerformance.best[0].account),
-                weakest: positionLabel(reviewPerformance.weakest[0].account)
-              })
-            : $t("dashboard.insight.rankedOnReturn"),
-          tone:
-            reviewPerformance.best[0].total_return_percent >= 0 &&
-            (reviewPerformance.weakest[0]?.total_return_percent ?? 0) >= 0
-              ? "positive"
-              : reviewPerformance.best[0].total_return_percent < 0
-                ? "negative"
-                : "warning",
-          deltaLabel: $t("dashboard.insight.marketMovementAmount", {
-            amount: formatCurrencyWithSymbol(activeMonthlyReview.investment_market_movement)
-          }),
-          state: "ready"
-        }
-      : {
-          title: $t("dashboard.insight.performanceUnavailable"),
-          description: $t("dashboard.insight.insufficientRanking"),
-          tone: "neutral",
-          deltaLabel: $t("common.notAvailable"),
-          state: "insufficient-data"
-        }
-  );
-
-  let insights = $derived([surplusInsightItem, expenseInsightItem, investmentInsightItem]);
 
   let checkingHistory = $derived(_.sortBy(checkingBalanceTimeline, ["month", "account"]));
   let checkingMonths = $derived(_.uniq(checkingHistory.map((point) => point.month)));
@@ -665,6 +543,195 @@
     };
   });
 
+  type InsightView = {
+    tone: InsightTone;
+    title: string;
+    description: string;
+    deltaLabel: string;
+    href?: string;
+  };
+
+  function insightView(candidate: InsightCandidate): InsightView {
+    const money = (value?: number) => (value == null ? "" : formatCurrencyWithSymbol(value));
+    const percent = (value?: number) => (value == null ? "" : formatPercentage(value, 1));
+
+    switch (candidate.rule) {
+      case "group-spike":
+        return {
+          tone: candidate.tone,
+          title: $t("dashboard.insight.groupSpikeTitle", { group: candidate.label ?? "" }),
+          description: $t("dashboard.insight.groupSpikeBody", {
+            amount: money(candidate.amount),
+            month: selectedMonthLabel,
+            baseline: money(candidate.baseline)
+          }),
+          deltaLabel: money(candidate.amount),
+          href: "/expense/monthly"
+        };
+      case "expense-shift":
+        return {
+          tone: candidate.tone,
+          title: $t(
+            candidate.direction === "up"
+              ? "dashboard.insight.expenseShiftUpTitle"
+              : "dashboard.insight.expenseShiftDownTitle"
+          ),
+          description: $t("dashboard.insight.expenseShiftBody", {
+            amount: money(candidate.amount),
+            month: selectedMonthLabel,
+            baseline: money(candidate.baseline)
+          }),
+          deltaLabel: money(candidate.amount),
+          href: "/expense/monthly"
+        };
+      case "income-shift":
+        return {
+          tone: candidate.tone,
+          title: $t(
+            candidate.direction === "up"
+              ? "dashboard.insight.incomeShiftUpTitle"
+              : "dashboard.insight.incomeShiftDownTitle"
+          ),
+          description: $t("dashboard.insight.incomeShiftBody", {
+            amount: money(candidate.amount),
+            month: selectedMonthLabel,
+            baseline: money(candidate.baseline)
+          }),
+          deltaLabel: money(candidate.amount),
+          href: "/income"
+        };
+      case "savings-rate":
+        return {
+          tone: candidate.tone,
+          title: $t(
+            candidate.direction === "up"
+              ? "dashboard.insight.savingsRateUpTitle"
+              : "dashboard.insight.savingsRateDownTitle"
+          ),
+          description: $t("dashboard.insight.savingsRateBody", {
+            rate: percent(candidate.amount),
+            baseline: percent(candidate.baseline)
+          }),
+          deltaLabel: percent(candidate.amount)
+        };
+      case "budget-overshoot":
+        return candidate.score >= 1
+          ? {
+              tone: candidate.tone,
+              title: $t("dashboard.insight.budgetOverTitle", { account: candidate.label ?? "" }),
+              description: $t("dashboard.insight.budgetOverBody", {
+                amount: money(candidate.amount),
+                budget: money(candidate.baseline),
+                percent: percent(candidate.ratio)
+              }),
+              deltaLabel: money(candidate.amount),
+              href: "/expense/budget"
+            }
+          : {
+              tone: candidate.tone,
+              title: $t("dashboard.insight.budgetNearTitle", { account: candidate.label ?? "" }),
+              description: $t("dashboard.insight.budgetNearBody", {
+                amount: money(candidate.amount),
+                budget: money(candidate.baseline),
+                percent: percent(candidate.ratio)
+              }),
+              deltaLabel: percent(candidate.ratio),
+              href: "/expense/budget"
+            };
+      case "recurring-overdue":
+        return {
+          tone: candidate.tone,
+          title: $t("dashboard.insight.recurringOverdueTitle", {
+            payee: candidate.label ?? ""
+          }),
+          description: $t("dashboard.insight.recurringOverdueBody", {
+            date: candidate.date ? dayjs(candidate.date).format("MMM D, YYYY") : ""
+          }),
+          deltaLabel: money(candidate.amount),
+          href: "/cash_flow/recurring"
+        };
+      case "networth-jump":
+        return {
+          tone: candidate.tone,
+          title: $t(
+            candidate.direction === "up"
+              ? "dashboard.insight.networthJumpUpTitle"
+              : "dashboard.insight.networthJumpDownTitle"
+          ),
+          description: $t("dashboard.insight.networthJumpBody", {
+            amount: money(candidate.amount),
+            market: money(activeMonthlyReview?.investment_market_movement),
+            contributions: money(activeMonthlyReview?.investment_contributions)
+          }),
+          deltaLabel: money(candidate.amount)
+        };
+    }
+  }
+
+  let insightCandidates = $derived(
+    activeMonthlyReview && reviewHasActivity
+      ? buildInsights({
+          month: monthKey,
+          isCurrentMonth: monthKey === now().format("YYYY-MM"),
+          comparisons: activeMonthlyReview.comparison_trend ?? [],
+          budget: currentBudget,
+          sequences: recurringSequences,
+          networthPoints,
+          now: now()
+        })
+      : []
+  );
+  let insights: InsightView[] = $derived(insightCandidates.map(insightView));
+  let noActivityInsight: InsightView | null = $derived(
+    activeMonthlyReview && !reviewHasActivity
+      ? {
+          tone: "neutral",
+          title: $t("dashboard.noRecordedActivity"),
+          description: $t("dashboard.noPostingsForMonth", { month: selectedMonthLabel }),
+          deltaLabel: $t("dashboard.insight.noActivityDelta")
+        }
+      : null
+  );
+  let calmInsight = $derived.by(() => {
+    if (!activeMonthlyReview || !reviewHasActivity || insights.length > 0) {
+      return null;
+    }
+
+    const state = calmState({
+      hasIncome: activeMonthlyReview.has_income_postings,
+      hasExpenses: activeMonthlyReview.has_expense_postings,
+      hasHistory: hasComparisonHistory(activeMonthlyReview.comparison_trend ?? [])
+    });
+
+    switch (state) {
+      case "all-clear":
+        return {
+          title: $t("dashboard.insight.emptyTitle", { month: selectedMonthLabel }),
+          description: $t("dashboard.insight.emptyBody")
+        };
+      case "insufficient-history":
+        return {
+          title: $t("dashboard.insight.emptyHistoryTitle"),
+          description: $t("dashboard.insight.emptyHistoryBody")
+        };
+      case "missing-income":
+        return {
+          title: $t("dashboard.insight.emptyPartialTitle"),
+          description: $t("dashboard.insight.emptyMissingIncome")
+        };
+      case "missing-expenses":
+        return {
+          title: $t("dashboard.insight.emptyPartialTitle"),
+          description: $t("dashboard.insight.emptyMissingExpenses")
+        };
+      default:
+        return {
+          title: $t("dashboard.insight.emptyPartialTitle"),
+          description: $t("dashboard.insight.emptyMissingBoth")
+        };
+    }
+  });
+
   let recentExpenseTotals = $derived(
     _.chain(cashFlows)
       .takeRight(3)
@@ -684,10 +751,10 @@
 
   let budgetPressure = $derived(
     _.chain(currentBudget?.accounts || [])
-      .filter((account) => account.budgeted > 0)
+      .filter((account) => account.forecast > 0)
       .map((account, index) => {
         const label = account.account.split(":").at(-1);
-        const percent = Math.max(0, Math.round((account.actual / account.budgeted) * 100));
+        const percent = Math.max(0, Math.round((account.actual / account.forecast) * 100));
 
         return {
           label,
@@ -695,9 +762,9 @@
           warning: percent >= 70,
           ...categoryVisual(label, index),
           tone:
-            account.actual / account.budgeted > 0.9
+            account.actual / account.forecast > 0.9
               ? "negative"
-              : account.actual / account.budgeted > 0.7
+              : account.actual / account.forecast > 0.7
                 ? "warning"
                 : "positive"
         };
@@ -709,7 +776,7 @@
   let budgetState: WidgetState = $derived(
     !currentBudget
       ? "insufficient-data"
-      : !currentBudget.accounts?.some((account) => account.budgeted > 0)
+      : !currentBudget.accounts?.some((account) => account.forecast > 0)
         ? "not-configured"
         : budgetPressure.length
           ? "ready"
@@ -1410,7 +1477,20 @@
                 <div class="paisa-zone__empty">
                   <strong>{$t("dashboard.loadingMonth", { month: selectedMonthLabel })}</strong>
                 </div>
-              {:else}
+              {:else if noActivityInsight}
+                <div class="paisa-insights">
+                  <article class="paisa-insight paisa-insight--neutral">
+                    <div class="paisa-insight__icon">
+                      <span class="icon"><i class="fas fa-circle-info"></i></span>
+                    </div>
+                    <div class="paisa-insight__copy">
+                      <div class="paisa-insight__title">{noActivityInsight.title}</div>
+                      <div class="paisa-insight__text">{noActivityInsight.description}</div>
+                      <div class="paisa-insight__delta">{noActivityInsight.deltaLabel}</div>
+                    </div>
+                  </article>
+                </div>
+              {:else if insights.length > 0}
                 <div class="paisa-insights">
                   {#each insights as insight}
                     <article class={"paisa-insight paisa-insight--" + insight.tone}>
@@ -1432,9 +1512,22 @@
                         <div class="paisa-insight__title">{insight.title}</div>
                         <div class="paisa-insight__text">{insight.description}</div>
                         <div class="paisa-insight__delta">{insight.deltaLabel}</div>
+                        {#if insight.href}
+                          <a
+                            class="secondary-link paisa-link-with-arrow paisa-insight__link"
+                            href={insight.href}
+                            >{$t("dashboard.insight.openDetails")}
+                            <i class="fas fa-arrow-right"></i></a
+                          >
+                        {/if}
                       </div>
                     </article>
                   {/each}
+                </div>
+              {:else if calmInsight}
+                <div class="paisa-zone__empty">
+                  <strong>{calmInsight.title}</strong>
+                  <p>{calmInsight.description}</p>
                 </div>
               {/if}
             </div>

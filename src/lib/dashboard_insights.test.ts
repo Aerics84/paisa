@@ -174,6 +174,9 @@ describe("time based insights", () => {
 
     expect(current.some((insight) => insight.rule === "recurring-overdue")).toBe(true);
     expect(past.some((insight) => insight.rule === "recurring-overdue")).toBe(false);
+    expect(current.find((insight) => insight.rule === "recurring-overdue")!.date).toBe(
+      "2022-03-15"
+    );
   });
 
   test("reports a net worth jump only above twice the usual monthly move", () => {
@@ -206,5 +209,12 @@ describe("calm state", () => {
     expect(calmState({ hasIncome: false, hasExpenses: true })).toBe("missing-income");
     expect(calmState({ hasIncome: true, hasExpenses: false })).toBe("missing-expenses");
     expect(calmState({ hasIncome: false, hasExpenses: false })).toBe("missing-both");
+  });
+
+  test("does not claim a usual range without enough comparison months", () => {
+    expect(calmState({ hasIncome: true, hasExpenses: true, hasHistory: false })).toBe(
+      "insufficient-history"
+    );
+    expect(calmState({ hasIncome: true, hasExpenses: true, hasHistory: true })).toBe("all-clear");
   });
 });

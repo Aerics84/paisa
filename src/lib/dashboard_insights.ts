@@ -31,6 +31,8 @@ export interface InsightCandidate {
   ratio?: number;
   /** Number of affected accounts for the budget rule. */
   count?: number;
+  /** ISO date of the missed schedule, for the recurring rule. */
+  date?: string;
   direction?: "up" | "down";
 }
 
@@ -46,7 +48,8 @@ export interface InsightInput {
   now: Dayjs;
 }
 
-export type CalmState = "all-clear" | "missing-income" | "missing-expenses" | "missing-both";
+export type CalmState =
+  "all-clear" | "insufficient-history" | "missing-income" | "missing-expenses" | "missing-both";
 
 const MIN_BASELINE_MONTHS = 3;
 const MAX_INSIGHTS = 3;
@@ -61,10 +64,17 @@ const RULE_ORDER: InsightRule[] = [
 ];
 
 /**
- * What the quiet state may claim. "All clear" is only allowed when both sides
- * of the surplus actually have postings.
+ * What the quiet state may claim. "All clear" needs postings on both sides and
+ * at least three comparable months; without that history nothing was compared.
  */
-export function calmState(input: { hasIncome: boolean; hasExpenses: boolean }): CalmState {
+export function calmState(input: {
+  hasIncome: boolean;
+  hasExpenses: boolean;
+  hasHistory?: boolean;
+}): CalmState {
+  if (input.hasHistory === false) {
+    return "insufficient-history";
+  }
   if (input.hasIncome && input.hasExpenses) {
     return "all-clear";
   }
@@ -72,6 +82,14 @@ export function calmState(input: { hasIncome: boolean; hasExpenses: boolean }): 
     return "missing-both";
   }
   return input.hasIncome ? "missing-expenses" : "missing-income";
+}
+
+/** Whether the comparison series can support a verdict for this month. */
+export function hasComparisonHistory(comparisons: MonthlyComparison[]): boolean {
+  if (comparisons.length < 2) {
+    return false;
+  }
+  return comparisons.slice(0, -1).filter((point) => point.available).length >= MIN_BASELINE_MONTHS;
 }
 
 function mean(values: number[]): number {
@@ -319,6 +337,7 @@ function recurringOverdue(input: InsightInput): InsightCandidate[] {
       weight: schedule.amount ?? 0,
       label: schedule.transaction?.postings?.[0]?.payee ?? sequence.key,
       amount: schedule.amount,
+      date: schedule.scheduled.format("YYYY-MM-DD"),
       direction: "up"
     });
   }
