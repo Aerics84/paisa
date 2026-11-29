@@ -11,7 +11,7 @@ export const IngestionParserName = "paisa-import";
  * IngestionParserVersion changes whenever parsing semantics change enough
  * that a previously imported statement must be parsed again.
  */
-export const IngestionParserVersion = "1";
+export const IngestionParserVersion = "2";
 /**
  * IngestionFormat denotes the input file type.
  */

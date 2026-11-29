@@ -2,9 +2,6 @@
 import type { Posting } from "./posting.gen";
 
 //////////
-// source: account.go
-
-//////////
 // source: accounting.go
 
 export interface Balance {
