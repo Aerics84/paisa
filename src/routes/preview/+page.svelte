@@ -7,6 +7,7 @@
   import { renderFlow } from "$lib/cash_flow";
   import DashboardSectionHeader from "$lib/components/dashboard/DashboardSectionHeader.svelte";
   import {
+    displayedTrend,
     formatMonthLabel,
     hasRecordedActivity,
     isCurrentMonthlyReview,
@@ -358,7 +359,7 @@
   let activeMonthlyReview = $derived(
     isCurrentMonthlyReview(monthlyReview, monthKey) ? monthlyReview : null
   );
-  let reviewTrend = $derived(trendSeries(activeMonthlyReview));
+  let reviewTrend = $derived(displayedTrend(activeMonthlyReview));
   let reviewSurplusState = $derived(surplusState(activeMonthlyReview));
   let reviewPerformance = $derived(performanceRows(activeMonthlyReview));
   let reviewHasActivity = $derived(hasRecordedActivity(activeMonthlyReview));
@@ -1230,8 +1231,7 @@
                 <div class="paisa-review__trend">
                   <div class="paisa-zone__subtle">{$t("dashboard.netIncomeLastThreeMonths")}</div>
                   <div class="paisa-review__trend-values">
-                    {#each reviewTrend as point, index}
-                      {@const previous = index > 0 ? reviewTrend[index - 1] : null}
+                    {#each reviewTrend as point}
                       <div class="paisa-review__trend-point" class:is-mtd={point.isMonthToDate}>
                         <span>{dayjs(point.month + "-01").format("MMM YYYY")}</span>
                         <strong
@@ -1241,13 +1241,13 @@
                         >
                         {#if point.isMonthToDate}
                           <small>{$t("dashboard.monthToDate")}</small>
-                        {:else if point.value != null && previous?.value != null}
+                        {:else if point.value != null && point.baseline != null}
                           <small
-                            class:is-positive={point.value >= previous.value}
-                            class:is-negative={point.value < previous.value}
+                            class:is-positive={point.value >= point.baseline}
+                            class:is-negative={point.value < point.baseline}
                           >
-                            {point.value >= previous.value ? "↑" : "↓"}
-                            {formatCurrencyWithSymbol(Math.abs(point.value - previous.value))}
+                            {point.value >= point.baseline ? "↑" : "↓"}
+                            {formatCurrencyWithSymbol(Math.abs(point.value - point.baseline))}
                           </small>
                         {:else}
                           <small>{$t("dashboard.noComparableMonth")}</small>
