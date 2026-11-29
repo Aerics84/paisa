@@ -175,6 +175,27 @@ func (s *Store) FinancialYearStartingMonth() time.Month {
 	return s.config.FinancialYearStartingMonth
 }
 
+// HasUserAccounts reports whether at least one account is configured without
+// cloning the whole configuration.
+func (s *Store) HasUserAccounts() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.config.UserAccounts) > 0
+}
+
+// SalaryIncomeAccounts returns the configured salary account prefixes without
+// cloning the whole configuration. Callers on hot posting loops use this
+// instead of Store.Get().
+func (s *Store) SalaryIncomeAccounts() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if s.config.SalaryIncomeAccounts == nil {
+		return []string{"Income:Salary", "Income:Payroll"}
+	}
+	return append([]string(nil), (*s.config.SalaryIncomeAccounts)...)
+}
+
 // DefaultCurrency returns the configured default currency without cloning the
 // whole configuration.
 func (s *Store) DefaultCurrency() string {
@@ -236,7 +257,7 @@ func (s *Store) SheetDir() string {
 	}
 
 	if err := os.MkdirAll(dir, 0750); err != nil {
-		log.Fatal("Failed to create sheets directory", err)
+		log.Errorf("Failed to create sheets directory %s: %v", dir, err)
 	}
 
 	return dir

@@ -35,33 +35,17 @@ export function renderCalendar(
   const id = "#d3-current-year-expense-calendar";
   const alpha = d3.scaleLinear().range([0.3, 1]);
 
-  const ALL_MONTHS = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec"
-  ];
-
-  const months: string[] = _.concat(
-    _.drop(ALL_MONTHS, USER_CONFIG.financial_year_starting_month - 1),
-    _.take(ALL_MONTHS, USER_CONFIG.financial_year_starting_month - 1)
-  );
-  const expensesByMonth: Record<string, Posting[]> = _.chain(months)
-    .map((month) => {
+  // Bucket by the numeric month, never by a localized `format("MMM")` string.
+  // Under the default de-DE locale dayjs returns "März"/"Apr." etc., which
+  // never matched the old hard-coded English labels.
+  const startIndex = USER_CONFIG.financial_year_starting_month - 1;
+  const monthIndexes = _.range(startIndex, 12).concat(_.range(0, startIndex));
+  const months = monthIndexes.map((index) => now().month(index).format("MMM"));
+  const expensesByMonth: Record<string, Posting[]> = _.chain(monthIndexes)
+    .map((index, position) => {
       return [
-        month,
-        _.filter(
-          expenses,
-          (e) => _.includes(groups, expenseGroup(e)) && e.date.format("MMM") == month
-        )
+        months[position],
+        _.filter(expenses, (e) => _.includes(groups, expenseGroup(e)) && e.date.month() === index)
       ];
     })
     .fromPairs()

@@ -76,15 +76,32 @@ class NumberAST extends AST {
 
 class RegExpAST extends AST {
   readonly value: RegExp;
+  private error: string | null = null;
+
   constructor(node: SyntaxNode, state: EditorState) {
     super(node);
     const all = state.sliceDoc(node.from, node.to);
     const result = all.match(/\/(.*)\/(.*)/);
-    this.value = new RegExp(result[1], result[2]);
+    try {
+      this.value = new RegExp(result?.[1] ?? "(?!x)x", result?.[2] ?? "");
+    } catch (error) {
+      this.value = new RegExp("(?!x)x");
+      this.error = error instanceof Error ? error.message : String(error);
+    }
   }
 
   validate(): Diagnostic[] {
-    return [];
+    if (!this.error) {
+      return [];
+    }
+    return [
+      {
+        from: this.node.from,
+        to: this.node.to,
+        severity: "error",
+        message: this.error
+      }
+    ];
   }
 
   evaluate(): TransactionPredicate {
@@ -514,7 +531,7 @@ function getOperator(operator: string): (actual: any, expected: any) => boolean 
 
       case "<":
         if (typeof actual === "object") {
-          return actual.isBefore(expected.end);
+          return actual.isBefore(expected.start);
         }
 
         return actual < expected;

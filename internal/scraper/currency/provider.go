@@ -59,7 +59,7 @@ func (p *PriceProvider) AutoCompleteFields() []price.AutoCompleteField {
 	}
 }
 
-func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
+func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
 	return []price.AutoCompleteItem{
 		{Label: "Australian Dollar (AUD)", ID: "AUD"},
 		{Label: "Brazilian Real (BRL)", ID: "BRL"},
@@ -91,7 +91,7 @@ func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[strin
 		{Label: "Turkish Lira (TRY)", ID: "TRY"},
 		{Label: "US Dollar (USD)", ID: "USD"},
 		{Label: "South African Rand (ZAR)", ID: "ZAR"},
-	}
+	}, nil
 }
 
 func (p *PriceProvider) ClearCache(db *gorm.DB) {

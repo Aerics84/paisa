@@ -51,9 +51,9 @@ func FY(date time.Time) string {
 	}
 
 	if date.Month() < startingMonth {
-		return fmt.Sprintf("%d-%d", date.Year()-1, date.Year()%100)
+		return fmt.Sprintf("%d-%02d", date.Year()-1, (date.Year())%100)
 	} else {
-		return fmt.Sprintf("%d-%d", date.Year(), (date.Year()+1)%100)
+		return fmt.Sprintf("%d-%02d", date.Year(), (date.Year()+1)%100)
 	}
 }
 
@@ -64,9 +64,9 @@ func FYHuman(date time.Time) string {
 	}
 
 	if date.Month() < startingMonth {
-		return fmt.Sprintf("%d - %d", date.Year()-1, date.Year()%100)
+		return fmt.Sprintf("%d - %02d", date.Year()-1, (date.Year())%100)
 	} else {
-		return fmt.Sprintf("%d - %d", date.Year(), (date.Year()+1)%100)
+		return fmt.Sprintf("%d - %02d", date.Year(), (date.Year()+1)%100)
 	}
 }
 
@@ -80,7 +80,18 @@ func YearHumanCutOffAt(date time.Time, cutoff time.Time) string {
 
 func ParseFY(fy string) (time.Time, time.Time) {
 	startingMonth := config.FinancialYearStartingMonth()
-	start, _ := time.ParseInLocation("2006", strings.Split(fy, " ")[0], config.TimeZone())
+
+	// Accept every label shape the UI and API produce: "2024", "2024-25" and
+	// "2024 - 25". Only the four-digit start year is significant.
+	yearText := strings.TrimSpace(fy)
+	if len(yearText) > 4 {
+		yearText = yearText[:4]
+	}
+	start, err := time.ParseInLocation("2006", yearText, config.TimeZone())
+	if err != nil {
+		return time.Time{}, time.Time{}
+	}
+
 	start = start.AddDate(0, int(startingMonth-time.January), 0)
 	return BeginningOfFinancialYear(start), EndOfFinancialYear(start)
 }
@@ -331,7 +342,8 @@ func BuildSubPath(baseDirectory string, path string) (string, error) {
 		return "", err
 	}
 
-	if strings.Contains(relpath, "..") {
+	separator := string(filepath.Separator)
+	if relpath == ".." || strings.HasPrefix(relpath, ".."+separator) || filepath.IsAbs(relpath) {
 		return "", errors.New("Not allowed to refer path outside the base directory")
 	}
 

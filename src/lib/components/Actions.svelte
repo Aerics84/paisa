@@ -6,7 +6,7 @@
   import { refresh } from "../../store";
   import { obscure } from "../../persisted_store";
   import { goto } from "$app/navigation";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   async function syncWithLoader(request: Record<string, any>) {
     try {
@@ -18,11 +18,12 @@
 
   const obscureId = "obscure";
   let last = $obscure;
-  obscure.subscribe(() => {
-    if ($obscure === last) return;
-
+  const unsubscribeObscure = obscure.subscribe((value) => {
+    if (value === last) return;
+    last = value;
     void refresh();
   });
+  onDestroy(unsubscribeObscure);
 
   async function doLogout() {
     await logout();

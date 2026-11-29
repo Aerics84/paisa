@@ -1,6 +1,7 @@
 package server
 
 import (
+	"sort"
 	"time"
 
 	"github.com/ananthakumaran/paisa/internal/config"
@@ -265,13 +266,11 @@ func currencyRateFn(db *gorm.DB, commodity string) func(time.Time) decimal.Decim
 	}
 
 	return func(date time.Time) decimal.Decimal {
-		rate := rates[0].Value
-		for _, r := range rates {
-			if r.Date.After(date) {
-				break
-			}
-			rate = r.Value
+		// rates is sorted ascending; avoid a full scan per day/posting.
+		index := sort.Search(len(rates), func(i int) bool { return rates[i].Date.After(date) })
+		if index == 0 {
+			return rates[0].Value
 		}
-		return rate
+		return rates[index-1].Value
 	}
 }

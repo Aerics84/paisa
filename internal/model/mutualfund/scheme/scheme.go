@@ -1,9 +1,10 @@
 package scheme
 
 import (
+	"fmt"
+
 	"github.com/ananthakumaran/paisa/internal/model/price"
 	"github.com/samber/lo"
-	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -23,25 +24,22 @@ func Count(db *gorm.DB) int64 {
 	return count
 }
 
-func UpsertAll(db *gorm.DB, schemes []*Scheme) {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Exec("DELETE FROM schemes").Error
-		if err != nil {
+func UpsertAll(db *gorm.DB, schemes []*Scheme) error {
+	if len(schemes) == 0 {
+		return fmt.Errorf("scheme: refusing to replace the scheme table with an empty response")
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("DELETE FROM schemes").Error; err != nil {
 			return err
 		}
+		rows := make([]Scheme, 0, len(schemes))
 		for _, scheme := range schemes {
-			err := tx.Create(scheme).Error
-			if err != nil {
-				return err
+			if scheme != nil {
+				rows = append(rows, *scheme)
 			}
 		}
-
-		return nil
+		return tx.CreateInBatches(&rows, 500).Error
 	})
-
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 
 func GetAMCCompletions(db *gorm.DB) []price.AutoCompleteItem {

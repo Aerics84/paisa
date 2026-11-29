@@ -299,13 +299,15 @@ func TestYahooResultUnmarshalJSON(t *testing.T) {
 	}
 }
 
-func TestYahooResultUnmarshalJSONRejectsMismatchedArrays(t *testing.T) {
+func TestYahooResultUnmarshalJSONTrimsMismatchedArrays(t *testing.T) {
 	data := `{"timestamp":[100,200],"meta":{"currency":"INR"},"indicators":{"quote":[{"close":[10]}]}}`
 
 	var result Result
 	err := json.Unmarshal([]byte(data), &result)
 
-	require.ErrorContains(t, err, "mismatched timestamps (2) and closes (1)")
+	require.NoError(t, err)
+	require.Equal(t, []int64{100}, result.Timestamp)
+	require.Equal(t, []float64{10}, result.Indicators.Quote[0].Close)
 }
 
 func TestNormalizeYahooCurrency(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/model/transaction"
@@ -13,33 +14,63 @@ import (
 	"gorm.io/gorm"
 )
 
-type interestCache struct {
-	sync.Once
-	postings map[int64][]posting.Posting
-}
+type postingByDay map[int64][]posting.Posting
 
-var icache interestCache
+var (
+	icache       atomic.Pointer[postingByDay]
+	icacheOnce   sync.Mutex
+	icacheLoaded bool
 
-func loadInterestCache(db *gorm.DB) {
+	irepaymentCache       atomic.Pointer[postingByDay]
+	irepaymentCacheOnce   sync.Mutex
+	irepaymentCacheLoaded bool
+)
+
+func loadInterestCache(db *gorm.DB) postingByDay {
 	postings := query.Init(db).Like("Income:Interest:%").All()
-	icache.postings = lo.GroupBy(postings, func(p posting.Posting) int64 { return p.Date.Unix() })
+	return lo.GroupBy(postings, func(p posting.Posting) int64 { return p.Date.Unix() })
 }
 
-type interestRepaymentCache struct {
-	sync.Once
-	postings map[int64][]posting.Posting
-}
-
-var irepaymentCache interestRepaymentCache
-
-func loadInterestRepaymentCache(db *gorm.DB) {
+func loadInterestRepaymentCache(db *gorm.DB) postingByDay {
 	postings := query.Init(db).Like("Expenses:Interest:%").All()
-	irepaymentCache.postings = lo.GroupBy(postings, func(p posting.Posting) int64 { return p.Date.Unix() })
+	return lo.GroupBy(postings, func(p posting.Posting) int64 { return p.Date.Unix() })
+}
+
+func interestPostings(db *gorm.DB) postingByDay {
+	if cached := icache.Load(); cached != nil {
+		return *cached
+	}
+	icacheOnce.Lock()
+	defer icacheOnce.Unlock()
+	if cached := icache.Load(); cached != nil {
+		return *cached
+	}
+	loaded := loadInterestCache(db)
+	icache.Store(&loaded)
+	icacheLoaded = true
+	return loaded
+}
+
+func interestRepaymentPostings(db *gorm.DB) postingByDay {
+	if cached := irepaymentCache.Load(); cached != nil {
+		return *cached
+	}
+	irepaymentCacheOnce.Lock()
+	defer irepaymentCacheOnce.Unlock()
+	if cached := irepaymentCache.Load(); cached != nil {
+		return *cached
+	}
+	loaded := loadInterestRepaymentCache(db)
+	irepaymentCache.Store(&loaded)
+	irepaymentCacheLoaded = true
+	return loaded
 }
 
 func ClearInterestCache() {
-	icache = interestCache{}
-	irepaymentCache = interestRepaymentCache{}
+	icache.Store(nil)
+	irepaymentCache.Store(nil)
+	icacheLoaded = false
+	irepaymentCacheLoaded = false
 }
 
 func CapitalGainsSourceAccount(account string) string {
@@ -109,8 +140,6 @@ func IsContraPostingRefund(db *gorm.DB, p posting.Posting) bool {
 }
 
 func IsInterestRepayment(db *gorm.DB, p posting.Posting) bool {
-	irepaymentCache.Do(func() { loadInterestRepaymentCache(db) })
-
 	if !utils.IsCurrency(p.Commodity) {
 		return false
 	}
@@ -119,7 +148,7 @@ func IsInterestRepayment(db *gorm.DB, p posting.Posting) bool {
 		return true
 	}
 
-	for _, ip := range irepaymentCache.postings[p.Date.Unix()] {
+	for _, ip := range interestRepaymentPostings(db)[p.Date.Unix()] {
 
 		if ip.Date.Equal(p.Date) &&
 			ip.Amount.Neg().Equal(p.Amount) &&
@@ -132,13 +161,11 @@ func IsInterestRepayment(db *gorm.DB, p posting.Posting) bool {
 }
 
 func IsInterest(db *gorm.DB, p posting.Posting) bool {
-	icache.Do(func() { loadInterestCache(db) })
-
 	if !utils.IsCurrency(p.Commodity) {
 		return false
 	}
 
-	for _, ip := range icache.postings[p.Date.Unix()] {
+	for _, ip := range interestPostings(db)[p.Date.Unix()] {
 
 		if ip.Date.Equal(p.Date) &&
 			ip.Amount.Neg().Equal(p.Amount) &&

@@ -53,7 +53,9 @@ export function parseAmount(value: unknown, locale: string): Amount | undefined 
     .trim()
     .replaceAll(symbols.minus, "-")
     .replaceAll("−", "-")
-    .replace(/\((.+)\)/, "-$1");
+    // Accounting parentheses only mark a negative when they wrap the whole
+    // value, not when they annotate part of it ("(INR) 1.234,56").
+    .replace(/^\((.+)\)$/, "-$1");
 
   if (symbols.group) {
     text = text.replaceAll(symbols.group, "");

@@ -62,20 +62,7 @@
     selectedYear = parseInt(event.target.value);
   }
 
-  const MONTHS = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec"
-  ];
+  const MONTHS = Array.from({ length: 12 }, (_, index) => dayjs().month(index).format("MMM"));
 </script>
 
 <div class="is-flex month-picker-shell">

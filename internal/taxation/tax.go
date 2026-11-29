@@ -8,8 +8,29 @@ import (
 	"github.com/ananthakumaran/paisa/internal/service"
 	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/shopspring/decimal"
+	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
+
+// indexedPurchasePrice applies CII indexation. A missing or invalid index must
+// not abort the whole report, so the unindexed price is kept and a warning is
+// logged instead.
+func indexedPurchasePrice(db *gorm.DB, purchasePrice decimal.Decimal, purchaseDate, sellDate time.Time) (decimal.Decimal, bool) {
+	sellIndex, err := cii.GetIndex(db, utils.FY(sellDate))
+	if err != nil {
+		log.Warnf("Skipping CII indexation for %s: %v", sellDate.Format("2006-01-02"), err)
+		return purchasePrice, false
+	}
+	buyIndex, err := cii.GetIndex(db, utils.FY(purchaseDate))
+	if err != nil {
+		log.Warnf("Skipping CII indexation for %s: %v", purchaseDate.Format("2006-01-02"), err)
+		return purchasePrice, false
+	}
+	if buyIndex == 0 {
+		return purchasePrice, false
+	}
+	return purchasePrice.Mul(decimal.NewFromInt(int64(sellIndex)).Div(decimal.NewFromInt(int64(buyIndex)))), true
+}
 
 // Tax boundaries are resolved lazily because config.LoadConfig may run after
 // package initialization and can change the configured time zone.
@@ -46,11 +67,15 @@ func Calculate(db *gorm.DB, quantity decimal.Decimal, commodity config.Commodity
 	}
 
 	if commodity.TaxCategory == config.Debt && purchaseDate.After(ciiStartDate()) && purchaseDate.Before(debtIndexationRevocationDate()) && calendarYearsExceed(purchaseDate, sellDate, 3) {
-		purchasePrice = purchasePrice.Mul(decimal.NewFromInt(int64(cii.GetIndex(db, utils.FY(sellDate)))).Div(decimal.NewFromInt(int64(cii.GetIndex(db, utils.FY(purchaseDate))))))
+		if indexed, ok := indexedPurchasePrice(db, purchasePrice, purchaseDate, sellDate); ok {
+			purchasePrice = indexed
+		}
 	}
 
 	if commodity.TaxCategory == config.UnlistedEquity && purchaseDate.After(ciiStartDate()) && calendarYearsExceed(purchaseDate, sellDate, 2) {
-		purchasePrice = purchasePrice.Mul(decimal.NewFromInt(int64(cii.GetIndex(db, utils.FY(sellDate)))).Div(decimal.NewFromInt(int64(cii.GetIndex(db, utils.FY(purchaseDate))))))
+		if indexed, ok := indexedPurchasePrice(db, purchasePrice, purchaseDate, sellDate); ok {
+			purchasePrice = indexed
+		}
 	}
 
 	taxable := sellPrice.Mul(quantity).Sub(purchasePrice.Mul(quantity))

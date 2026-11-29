@@ -13,7 +13,6 @@ import (
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/bmatcuk/doublestar/v4"
-	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -45,7 +44,12 @@ func GetFiles(deps Deps) EditorFilesResponse {
 	// Do not reuse `path` as the loop variable: it is needed after the loop.
 	mainName := filepath.ToSlash(filepath.Base(path))
 	for _, journalPath := range paths {
-		files = append(files, *readLedgerFileWithVersions(dir, journalPath))
+		file, err := readLedgerFileWithVersions(dir, journalPath)
+		if err != nil {
+			log.Warnf("Skipping unreadable ledger file %s: %v", journalPath, err)
+			continue
+		}
+		files = append(files, *file)
 	}
 
 	sortLedgerFiles(files, mainName)
@@ -77,7 +81,11 @@ func GetFile(file LedgerFile, store *config.Store) EditorFileResponse {
 	if err != nil {
 		return EditorFileResponse{Message: "Invalid file name"}
 	}
-	return EditorFileResponse{File: readLedgerFile(dir, filePath)}
+	content, err := readLedgerFile(dir, filePath)
+	if err != nil {
+		return EditorFileResponse{Message: "Failed to read file: " + err.Error()}
+	}
+	return EditorFileResponse{File: content}
 }
 
 // pruneOldBackups keeps every backup from the cutoff day, the newest backup
@@ -154,14 +162,17 @@ func DeleteBackups(file LedgerFile, store *config.Store) EditorFileResponse {
 	if !store.Get().Readonly {
 		versions := utils.Glob(filePath, ".backup.*")
 		for _, version := range versions {
-			err := os.Remove(version)
-			if err != nil {
-				log.Fatal(err)
+			if err := os.Remove(version); err != nil {
+				log.Warnf("Failed to remove backup %s: %v", version, err)
 			}
 		}
 	}
 
-	return EditorFileResponse{File: readLedgerFileWithVersions(dir, filePath)}
+	content, err := readLedgerFileWithVersions(dir, filePath)
+	if err != nil {
+		return EditorFileResponse{Message: "Failed to read file: " + err.Error()}
+	}
+	return EditorFileResponse{File: content}
 }
 
 func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
@@ -169,6 +180,9 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 	if extension := filepath.Ext(path); extension != "" && filepath.Ext(file.Name) != extension {
 		return EditorSaveResponse{Errors: []FileError{}, Saved: false, Message: "File name must end with " + extension}
 	}
+
+	journalWriteMu.Lock()
+	defer journalWriteMu.Unlock()
 
 	errors, _, err := validateFile(file, deps.Config)
 	if err != nil {
@@ -199,7 +213,9 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 	}
 
 	var perm os.FileMode = 0644
-	if err == nil {
+	backupCreated := false
+	existed := err == nil
+	if existed {
 		if file.Operation == "create" {
 			return EditorSaveResponse{Errors: fileErrors(errors), Saved: false, Message: "File already exists"}
 		}
@@ -216,6 +232,7 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 			log.Warn(err)
 			return EditorSaveResponse{Errors: fileErrors(errors), Saved: false, Message: "Failed to create backup"}
 		}
+		backupCreated = true
 	}
 
 	err = os.WriteFile(filePath, []byte(file.Content), perm)
@@ -226,9 +243,30 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 
 	pruneOldBackups(filePath, now)
 
-	Sync(deps, SyncRequest{Journal: true})
+	syncResult := Sync(deps, SyncRequest{Journal: true})
+	if success, ok := syncResult["success"].(bool); !ok || !success {
+		// The journal on disk may now be unparsable (for example an include
+		// outside this file broke). Put the previous content back rather than
+		// reporting a successful save while every API keeps serving old data.
+		if backupCreated {
+			if oldContent, readErr := os.ReadFile(backupPath); readErr == nil {
+				_ = os.WriteFile(filePath, oldContent, perm)
+			}
+		} else if !existed {
+			_ = os.Remove(filePath)
+		}
+		message, _ := syncResult["message"].(string)
+		if strings.TrimSpace(message) == "" {
+			message = "The journal could not be synced after saving."
+		}
+		return EditorSaveResponse{Errors: fileErrors(errors), Saved: false, Message: message}
+	}
 
-	return EditorSaveResponse{Errors: fileErrors(errors), Saved: true, File: readLedgerFileWithVersions(dir, filePath)}
+	content, readErr := readLedgerFileWithVersions(dir, filePath)
+	if readErr != nil {
+		return EditorSaveResponse{Errors: fileErrors(errors), Saved: true, Message: readErr.Error()}
+	}
+	return EditorSaveResponse{Errors: fileErrors(errors), Saved: true, File: content}
 }
 
 func ValidateFile(file LedgerFile, store *config.Store) EditorValidateResponse {
@@ -268,49 +306,50 @@ func validateFile(file LedgerFile, store *config.Store) ([]ledger.LedgerFileErro
 	return ledger.Cli().ValidateFile(tmpfile.Name())
 }
 
-func readLedgerFile(dir string, path string) *LedgerFile {
+func readLedgerFile(dir string, path string) (*LedgerFile, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	name, err := filepath.Rel(dir, path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	return &LedgerFile{
 		Name:     filepath.ToSlash(name),
 		Content:  string(content),
 		Versions: []string{},
-	}
+	}, nil
 }
 
-func readLedgerFileWithVersions(dir string, path string) *LedgerFile {
+func readLedgerFileWithVersions(dir string, path string) (*LedgerFile, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	versions := utils.Glob(path, ".backup.*")
-	versionPaths := lo.Map(versions, func(path string, _ int) string {
-		name, err := filepath.Rel(dir, path)
+	versionPaths := make([]string, 0, len(versions))
+	for _, version := range versions {
+		name, err := filepath.Rel(dir, version)
 		if err != nil {
-			log.Fatal(err)
+			log.Warnf("Skipping backup path outside the journal directory: %s", version)
+			continue
 		}
-
-		return filepath.ToSlash(name)
-	})
+		versionPaths = append(versionPaths, filepath.ToSlash(name))
+	}
 	sort.Sort(sort.Reverse(sort.StringSlice(versionPaths)))
 
 	name, err := filepath.Rel(dir, path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	return &LedgerFile{
 		Name:     filepath.ToSlash(name),
 		Content:  string(content),
 		Versions: versionPaths,
-	}
+	}, nil
 }

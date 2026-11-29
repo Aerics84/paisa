@@ -173,6 +173,9 @@ function renderIncomeTimeline(incomes: Income[], id: string, timeFormat: string)
 }
 
 function financialYear(card: IncomeYearlyCard) {
+  if (card.start_date.year() === card.end_date.year()) {
+    return card.start_date.format("YYYY");
+  }
   return `${card.start_date.format("YYYY")} - ${card.end_date.format("YY")}`;
 }
 

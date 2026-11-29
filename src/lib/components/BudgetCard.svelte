@@ -37,7 +37,7 @@
       accountBudget.expenses.map((e) => {
         return [
           e.date.format("DD MMM YYYY"),
-          [e.payee, "is-clipped"],
+          [_.escape(e.payee), "is-clipped"],
           [formatCurrency(e.amount), "has-text-weight-bold has-text-right"]
         ];
       })

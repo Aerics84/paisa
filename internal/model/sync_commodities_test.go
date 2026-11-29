@@ -28,8 +28,8 @@ func (p *stubProvider) Code() string                                  { return p
 func (p *stubProvider) Label() string                                 { return "stub" }
 func (p *stubProvider) Description() string                           { return "stub" }
 func (p *stubProvider) AutoCompleteFields() []price.AutoCompleteField { return nil }
-func (p *stubProvider) AutoComplete(*gorm.DB, string, map[string]string) []price.AutoCompleteItem {
-	return nil
+func (p *stubProvider) AutoComplete(*gorm.DB, string, map[string]string) ([]price.AutoCompleteItem, error) {
+	return nil, nil
 }
 func (p *stubProvider) ClearCache(*gorm.DB) {}
 func (p *stubProvider) GetPrices(string, string) ([]*price.Price, error) {
@@ -112,8 +112,8 @@ func (p *plainProvider) Code() string                                  { return 
 func (p *plainProvider) Label() string                                 { return "plain" }
 func (p *plainProvider) Description() string                           { return "plain" }
 func (p *plainProvider) AutoCompleteFields() []price.AutoCompleteField { return nil }
-func (p *plainProvider) AutoComplete(*gorm.DB, string, map[string]string) []price.AutoCompleteItem {
-	return nil
+func (p *plainProvider) AutoComplete(*gorm.DB, string, map[string]string) ([]price.AutoCompleteItem, error) {
+	return nil, nil
 }
 func (p *plainProvider) ClearCache(*gorm.DB) {}
 func (p *plainProvider) GetPrices(string, string) ([]*price.Price, error) {

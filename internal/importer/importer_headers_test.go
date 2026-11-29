@@ -23,7 +23,7 @@ Buchungstag;Verwendungszweck;Betrag;Saldo;Währung
 03.11.2026;Gehalt;2.000,00;3.000,00;EUR
 `
 
-	candidates, err := parseCSVRows(content, ",", "", nil, "de-DE", nil)
+	candidates, err := parseCSVRows(content, ",", "", "", nil, "de-DE", nil)
 	require.NoError(t, err)
 	require.Len(t, candidates, 2)
 
@@ -57,7 +57,7 @@ Kol1;Kol2;Kol3;Kol4;Kol5
 		DrCr:        -1,
 	}
 
-	candidates, err := parseCSVRows(content, ";", "", nil, "de-DE", mapping)
+	candidates, err := parseCSVRows(content, ";", "", "", nil, "de-DE", mapping)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	assert.Equal(t, "2026-11-02", candidates[0].Date)
@@ -72,7 +72,7 @@ func TestParseCSVPrefersMerchantAsPayee(t *testing.T) {
 02.11.2026;VISA METZGEREI RALF OTT;Lastschrift;-41,43;9.020,59
 `
 
-	candidates, err := parseCSVRows(content, ";", "", nil, "de-DE", nil)
+	candidates, err := parseCSVRows(content, ";", "", "", nil, "de-DE", nil)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	assert.Equal(t, "VISA METZGEREI RALF OTT", candidates[0].Payee)
@@ -84,7 +84,7 @@ func TestParseCSVGermanBuchungHeader(t *testing.T) {
 02.11.2026;REWE;-50,00;1.000,00
 `
 
-	candidates, err := parseCSVRows(content, ",", "", nil, "de-DE", nil)
+	candidates, err := parseCSVRows(content, ",", "", "", nil, "de-DE", nil)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	assert.Equal(t, "2026-11-02", candidates[0].Date)

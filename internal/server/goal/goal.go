@@ -64,14 +64,20 @@ func GetGoalSummaries(db *gorm.DB, store *config.Store) []GoalSummary {
 //
 // TODO(api): replace this with an explicit discriminated result if a caller
 // ever needs exhaustive goal-kind handling.
-func GetGoalDetails(db *gorm.DB, goalType string, name string, store *config.Store) any {
+func GetGoalDetails(db *gorm.DB, goalType string, name string, store *config.Store) (any, bool) {
 	switch goalType {
 	case "retirement":
-		conf, _ := lo.Find(store.Get().Goals.Retirement, func(conf config.RetirementGoal) bool { return conf.Name == name })
-		return getRetirementDetail(db, conf)
+		conf, found := lo.Find(store.Get().Goals.Retirement, func(conf config.RetirementGoal) bool { return conf.Name == name })
+		if !found {
+			return nil, false
+		}
+		return getRetirementDetail(db, conf), true
 	case "savings":
-		conf, _ := lo.Find(store.Get().Goals.Savings, func(conf config.SavingsGoal) bool { return conf.Name == name })
-		return getSavingsDetail(db, conf)
+		conf, found := lo.Find(store.Get().Goals.Savings, func(conf config.SavingsGoal) bool { return conf.Name == name })
+		if !found {
+			return nil, false
+		}
+		return getSavingsDetail(db, conf), true
 	}
-	return struct{}{}
+	return nil, false
 }

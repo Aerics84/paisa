@@ -26,8 +26,8 @@
   let changedOldFiles = $derived.by(() => {
     const changed: LedgerFile[] = [];
     for (let i = 0; i < newFiles.length; i++) {
-      if (oldFiles[i].content !== newFiles[i].content) {
-        changed.push(oldFiles[i]);
+      if (oldFiles[i]?.content !== newFiles[i].content) {
+        changed.push(oldFiles[i] ?? newFiles[i]);
       }
     }
     return changed;
@@ -35,7 +35,7 @@
   let changedNewFiles = $derived.by(() => {
     const changed: LedgerFile[] = [];
     for (let i = 0; i < newFiles.length; i++) {
-      if (oldFiles[i].content !== newFiles[i].content) {
+      if (oldFiles[i]?.content !== newFiles[i].content) {
         changed.push(newFiles[i]);
       }
     }
@@ -47,16 +47,22 @@
     if (open) {
       if (editor) {
         editor.destroy();
+        editor = undefined;
       }
 
-      if (changedOldFiles.length > 0) {
-        editor = createDiffEditor(
-          changedOldFiles[selectedFileIndex].content,
-          changedNewFiles[selectedFileIndex].content,
-          editorDom,
-          changedNewFiles[selectedFileIndex].name
-        );
+      if (changedOldFiles.length === 0) {
+        return;
       }
+      if (selectedFileIndex >= changedOldFiles.length) {
+        selectedFileIndex = 0;
+      }
+
+      const oldFile = changedOldFiles[selectedFileIndex];
+      const newFile = changedNewFiles[selectedFileIndex];
+      if (!oldFile || !newFile) {
+        return;
+      }
+      editor = createDiffEditor(oldFile.content, newFile.content, editorDom, newFile.name);
     }
   });
 </script>

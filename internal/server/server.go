@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,6 +38,11 @@ import (
 )
 
 var monthlyRouteMonthPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
+
+// enforceUnconfiguredLocalOnly is enabled by Listen when the server binds to a
+// non-loopback interface. Loopback-only installs (and tests) keep the previous
+// permissive behaviour because no network peer can reach them.
+var enforceUnconfiguredLocalOnly atomic.Bool
 
 // Deps are the long-lived dependencies shared by the HTTP handlers.
 type Deps struct {
@@ -75,7 +81,16 @@ func BuildWithManager(deps Deps, enableCompression bool, manager *pricesync.Mana
 
 	router.Use(Logger(log.StandardLogger()), gin.Recovery())
 
-	router.Use(CSRFMiddleware(), TokenAuthMiddleware(deps))
+	router.Use(CSRFMiddleware(), TokenAuthMiddleware(deps), UnconfiguredLocalOnlyMiddleware(deps))
+
+	// Bound request bodies for every mutating endpoint. Import endpoints set
+	// their own, smaller limit; this is the outer safety net.
+	router.Use(func(c *gin.Context) {
+		if c.Request.Body != nil && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<20)
+		}
+		c.Next()
+	})
 
 	// Another process (for example `paisa update` from a timer) can change the
 	// database. Drop the in-memory caches when it signals that it finished.
@@ -280,8 +295,8 @@ func BuildWithManager(deps Deps, enableCompression bool, manager *pricesync.Mana
 			c.JSON(http.StatusConflict, gin.H{"success": false, "message": "price update already running"})
 			return
 		}
+		defer pricesync.DefaultRunner.Finish()
 		result := ClearPriceCache(db)
-		pricesync.DefaultRunner.Finish()
 		c.JSON(200, result)
 	})
 	router.GET("/api/price", func(c *gin.Context) {
@@ -515,7 +530,12 @@ func BuildWithManager(deps Deps, enableCompression bool, manager *pricesync.Mana
 	})
 
 	router.GET("/api/goals/:type/:name", func(c *gin.Context) {
-		c.JSON(200, goal.GetGoalDetails(db, c.Param("type"), c.Param("name"), deps.Config))
+		details, found := goal.GetGoalDetails(db, c.Param("type"), c.Param("name"), deps.Config)
+		if !found {
+			c.JSON(http.StatusNotFound, gin.H{"error": "goal not found"})
+			return
+		}
+		c.JSON(200, details)
 	})
 
 	router.GET("/api/credit_cards", func(c *gin.Context) {
@@ -558,6 +578,7 @@ func BuildWithManager(deps Deps, enableCompression bool, manager *pricesync.Mana
 }
 
 func Listen(deps Deps, host string, port int) {
+	enforceUnconfiguredLocalOnly.Store(!isLoopbackHost(host))
 	manager := NewPriceManager(deps, pricesync.NewFileStateStore(pricesync.StatePathForDB(deps.Config.DBPath())))
 	router := BuildWithManager(deps, true, manager)
 	address := net.JoinHostPort(host, strconv.Itoa(port))
@@ -574,7 +595,15 @@ func Listen(deps Deps, host string, port int) {
 
 	manager.StartScheduler(ctx)
 
-	srv := &http.Server{Addr: address, Handler: router}
+	srv := &http.Server{
+		Addr:              address,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatal(err)

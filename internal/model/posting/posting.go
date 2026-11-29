@@ -7,7 +7,6 @@ import (
 
 	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/shopspring/decimal"
-	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
 
@@ -112,25 +111,33 @@ func (p Posting) HasBehaviour(behaviour string) bool {
 	return slices.Contains(p.Behaviours(), behaviour)
 }
 
-func UpsertAll(db *gorm.DB, postings []*Posting) {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Exec("DELETE FROM postings").Error
-		if err != nil {
-			return err
-		}
-		for _, posting := range postings {
-			err := tx.Create(posting).Error
-			if err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
-
-	if err != nil {
-		log.Fatal(err)
+// ReplaceAll atomically replaces every posting. The caller may pass an
+// existing transaction so journal prices and postings become visible together.
+func ReplaceAll(db *gorm.DB, postings []*Posting) error {
+	if err := db.Exec("DELETE FROM postings").Error; err != nil {
+		return err
 	}
+	if len(postings) == 0 {
+		return nil
+	}
+
+	rows := make([]Posting, 0, len(postings))
+	for _, posting := range postings {
+		if posting != nil {
+			rows = append(rows, *posting)
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+
+	return db.CreateInBatches(&rows, 500).Error
+}
+
+func UpsertAll(db *gorm.DB, postings []*Posting) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		return ReplaceAll(tx, postings)
+	})
 }
 
 func Behaviours(account string) []string {

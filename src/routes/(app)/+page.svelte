@@ -53,7 +53,7 @@
   let totalExpense = $state(0);
   let transactions = $state<Transaction[]>([]);
   let budgetsByMonth = $state<Record<string, Budget>>({});
-  let currentBudget = $state<Budget>();
+  let currentBudget = $derived(budgetsByMonth[month]);
   let expensePace = $state<ExpensePace | null>(null);
   let currentExpensePace = $derived(
     expensePace && expensePace.period === month ? expensePace : null
@@ -138,7 +138,6 @@
     const postings = _.chain(expenses).values().flatten().value();
     const z = expense.colorScale(postings);
     renderer = expense.renderCurrentExpensesBreakdown(z);
-    currentBudget = budgetsByMonth[month];
 
     const { renderer: cashflowRenderer, legends } = cashFlow.renderMonthlyFlow(
       "#d3-current-cash-flow",

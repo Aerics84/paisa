@@ -4,6 +4,25 @@ the GitHub release body. Keep the heading and bullets in sync with the matching
 CHANGELOG section.
 -->
 
+### 0.8.7.1 (2026-11-29)
+
+Correctness, hardening and performance release. See `CHANGELOG.md` for the
+full list.
+
+- No more `log.Fatal` from HTTP/provider paths; provider calls are bounded and
+  body reads are limited.
+- Fresh non-loopback installations only expose bootstrap API endpoints until
+  the first account exists.
+- FIFO and tax reports keep commodities separate; import dates respect the
+  locale, refunds are not duplicates, and credit-card signs are correct.
+- Journal writes are serialized and prices/postings are published atomically.
+- Sheet API is restricted to `.paisa`; backups include import rules/manifests
+  and report skipped files.
+- The German yearly expense calendar, savings goals, budget tile, diff modal,
+  rebalance card, modal keyboard support and several date/number parsing bugs
+  are fixed.
+- Hot caches use immutable snapshots; posting inserts are batched.
+
 ### 0.8.7 (2026-11-27)
 
 Preview dashboard and upstream hardening release.

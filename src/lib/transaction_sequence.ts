@@ -144,7 +144,17 @@ function enrich(ts: TransactionSequenceInput): TransactionSequence {
     sequence.schedules,
     (s) => s.scheduled?.format("YYYY-MM") || "NA"
   );
-  sequence.interval = _.first(future).scheduled.diff(_.last(past).scheduled, "day");
+  const firstFuture = _.first(future);
+  const lastPast = _.last(past);
+  if (firstFuture?.scheduled && lastPast?.scheduled) {
+    sequence.interval = firstFuture.scheduled.diff(lastPast.scheduled, "day");
+  } else {
+    // A sequence can have only past or only future schedules (a stale tag or a
+    // 1000-match window that ends before today). Keep a sane fallback instead
+    // of throwing inside the dashboard's onMount.
+    sequence.interval =
+      Number.isFinite(sequence.interval) && sequence.interval > 0 ? sequence.interval : 1;
+  }
   return sequence;
 }
 

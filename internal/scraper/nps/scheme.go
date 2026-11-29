@@ -1,24 +1,32 @@
 package nps
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
-
-	"encoding/json"
+	"time"
 
 	"github.com/ananthakumaran/paisa/internal/model/nps/scheme"
 	log "github.com/sirupsen/logrus"
 )
 
+var httpClient = &http.Client{Timeout: 30 * time.Second}
+
 func GetSchemes() ([]*scheme.Scheme, error) {
 	log.Info("Fetching NPS scheme list from FinBodhi")
-	resp, err := http.Get("https://nps.finbodhi.com/api/schemes.json")
+	resp, err := httpClient.Get("https://nps.finbodhi.com/api/schemes.json")
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("NPS provider returned status %d", resp.StatusCode)
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return nil, err
 	}

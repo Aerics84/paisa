@@ -23,7 +23,7 @@ type PriceProvider interface {
 	Label() string
 	Description() string
 	AutoCompleteFields() []AutoCompleteField
-	AutoComplete(db *gorm.DB, field string, filter map[string]string) []AutoCompleteItem
+	AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]AutoCompleteItem, error)
 	ClearCache(db *gorm.DB)
 	GetPrices(code string, commodityName string) ([]*Price, error)
 }

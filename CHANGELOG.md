@@ -4,6 +4,69 @@ Releases from 0.8 onwards are fork releases. The 0.7.x sections below
 document the upstream releases this fork builds on; the short-lived
 0.7.5–0.7.6.1 fork bumps are folded into 0.8.
 
+### 0.8.7.1 (2026-11-29)
+
+Correctness, hardening and performance release based on a full-stack code
+review. It fixes silent wrong numbers in tax, import and dashboard paths and
+removes several ways a request or provider outage could terminate the server.
+
+- Stop calling `log.Fatal` from request and provider paths. Missing editor or
+  sheet files, AMFI/NPS outages, an empty CII payload or a transient SQLite
+  error now return errors instead of exiting the process.
+- Close the unauthenticated API window on fresh installations that listen on a
+  non-loopback address: only bootstrap endpoints stay reachable until the first
+  user account exists.
+- Render the yearly expense calendar by numeric month. The default `de-DE`
+  locale produced `März`/`Apr.`/… and previously left every month empty.
+- Keep FIFO lots separate per commodity in capital gains, harvest, Schedule AL
+  and the German tax report. A sale of one fund can no longer consume another
+  fund's older lot.
+- Parse ambiguous import dates according to the configured locale (`en-US` is
+  month-first) and reject refunds as duplicates of the opposite-direction
+  charge. Credit-card statements targeting a liability account use the card
+  sign convention instead of importing charges as payments.
+- Date hledger error locations correctly on Windows (drive-letter paths) and
+  include the file name.
+- Bound every scraper HTTP call with a 30 s timeout, close Alpha Vantage
+  response bodies, limit response sizes and reject empty AMFI/NPS/CII payloads
+  instead of wiping the cache tables.
+- Refuse clearly truncated full price refreshes, resolve price identity by
+  provider code instead of an `OR` on name/code, and validate the journal before
+  clearing prices.
+- Publish journal prices and postings in one transaction. Serialize editor,
+  importer and sheet writes so the importer's rollback cannot truncate a
+  concurrent edit.
+- Restrict sheet writes to `.paisa` files and refuse to read or overwrite the
+  journal/configuration through the sheet API.
+- Include import rules and import manifests in backup archives, understand
+  `include` directives with trailing comments, and report skipped files in
+  `backup-manifest.json`.
+- Replace unsynchronized `sync.Once` cache resets with immutable snapshots.
+- Use a real missing-price check in Harvest and the German report; missing
+  quotes no longer appear as a 100 % loss or a zero date.
+- Limit recent transactions by transaction, not by posting, so cards never show
+  half a transaction.
+- Improve the XIRR solver with a bracketing fallback instead of silently
+  returning 0 % when Newton fails.
+- Fix the retirement expense average for ledgers with less than two years of
+  history and clamp credit-card statement/due days to the month length.
+- Add HTTP server timeouts and a global request-body limit; enlarge the login
+  rate-limiter store and throttle per username as well as per IP; spend the
+  same Argon2 work for unknown usernames.
+- Stop the price runner slot leaking when `/api/price/delete` panics.
+- Frontend: guard recurring sequences without a future/past schedule, render an
+  empty savings goal, make the dashboard budget follow the selected month,
+  reset the diff modal index, debounce rebalance requests, unsubscribe the
+  obscure store, and add Escape/focus-trap/focus-restore to the shared modal.
+- Frontend: make `date < [x]` exclusive, only treat fully parenthesised amounts
+  as negative, parse German thousands (`1.000`), keep direct postings in an
+  expense drilldown, keep month labels stable across time zones, escape ledger
+  text in notes, tooltips and table cells, handle empty editor/import inputs,
+  and count concurrent requests for the spinner.
+- Performance: batch posting inserts, avoid repeated full-config clones for
+  salary classification, resolve price date ranges without sorting a whole
+  series, and use `atomic.Pointer` snapshots for hot read caches.
+
 ### 0.8.7 (2026-11-27)
 
 Preview dashboard and upstream hardening release.

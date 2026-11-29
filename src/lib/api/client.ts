@@ -6,6 +6,10 @@ export type RequestOptions = RequestInit & {
   background?: boolean;
 };
 
+// Reference-count concurrent foreground requests. A boolean store would hide
+// the spinner as soon as the fastest request of a parallel page load finishes.
+let inflightRequests = 0;
+
 const DATE_KEY_PATTERN = /Date|date|time|now/;
 // Log records are the one place where the time of day matters. Their `time`
 // key must keep the full timestamp instead of being collapsed to a date.
@@ -81,7 +85,10 @@ export async function rawRequest(
   const { background = false, ...init } = options ?? {};
   const path = substituteParams(route, params);
 
+  let tracked = false;
   if (!background) {
+    inflightRequests += 1;
+    tracked = true;
     loading.set(true);
   }
 
@@ -104,8 +111,11 @@ export async function rawRequest(
 
     return { status: response.status, body };
   } finally {
-    if (!background) {
-      loading.set(false);
+    if (tracked) {
+      inflightRequests = Math.max(0, inflightRequests - 1);
+      if (inflightRequests === 0) {
+        loading.set(false);
+      }
     }
   }
 }

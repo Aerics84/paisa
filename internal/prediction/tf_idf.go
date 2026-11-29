@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"sync"
+	"sync/atomic"
 
 	"strings"
 
@@ -20,28 +21,46 @@ type index struct {
 	Tokens map[string]map[string]int64 `json:"tokens"`
 }
 
-type tfidfCache struct {
-	sync.Once
+type tfidfSnapshot struct {
 	vector map[string]map[string]float64
 	index  index
 }
 
-var cache tfidfCache
+var (
+	cache     atomic.Pointer[tfidfSnapshot]
+	cacheOnce sync.Mutex
+)
 
-func loadVectorCache(db *gorm.DB) {
+func loadVectorCache(db *gorm.DB) *tfidfSnapshot {
 	postings := query.Init(db).All()
 	idx := buldIndex(postings)
 
-	cache.index = idx
-	cache.vector = make(map[string]map[string]float64)
-
-	for account := range idx.Docs {
-		cache.vector[account] = tfidf(account, idx)
+	snapshot := &tfidfSnapshot{
+		index:  idx,
+		vector: make(map[string]map[string]float64),
 	}
+	for account := range idx.Docs {
+		snapshot.vector[account] = tfidf(account, idx)
+	}
+	return snapshot
 }
 
 func ClearCache() {
-	cache = tfidfCache{}
+	cache.Store(nil)
+}
+
+func tfidfSnapshotFor(db *gorm.DB) *tfidfSnapshot {
+	if cached := cache.Load(); cached != nil {
+		return cached
+	}
+	cacheOnce.Lock()
+	defer cacheOnce.Unlock()
+	if cached := cache.Load(); cached != nil {
+		return cached
+	}
+	loaded := loadVectorCache(db)
+	cache.Store(loaded)
+	return loaded
 }
 
 func buldIndex(postings []posting.Posting) index {
@@ -85,8 +104,6 @@ func tokenize(s string) []string {
 }
 
 func GetTfIdf(db *gorm.DB) gin.H {
-	cache.Do(func() {
-		loadVectorCache(db)
-	})
-	return gin.H{"tf_idf": cache.vector, "index": cache.index}
+	snapshot := tfidfSnapshotFor(db)
+	return gin.H{"tf_idf": snapshot.vector, "index": snapshot.index}
 }

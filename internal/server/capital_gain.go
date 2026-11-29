@@ -42,9 +42,20 @@ func GetCapitalGains(deps Deps) CapitalGainsResponse {
 		})
 		postings := query.Init(db).Like("Assets:%").Commodities(commodities).All()
 		byAccount := lo.GroupBy(postings, func(p posting.Posting) string { return p.Account })
-		capitalGains = lo.MapValues(byAccount, func(postings []posting.Posting, account string) CapitalGain {
-			return computeCapitalGains(db, account, c.FindByName(postings[0].Commodity), postings)
-		})
+		for _, account := range utils.SortedKeys(byAccount) {
+			byCommodity := lo.GroupBy(byAccount[account], func(p posting.Posting) string { return p.Commodity })
+			merged := CapitalGain{Account: account, FY: map[string]FYCapitalGain{}}
+			for _, commodityName := range utils.SortedKeys(byCommodity) {
+				one := computeCapitalGains(db, account, c.FindByName(commodityName), byCommodity[commodityName])
+				if merged.TaxCategory == "" {
+					merged.TaxCategory = one.TaxCategory
+				}
+				for fy, gain := range one.FY {
+					merged.FY[fy] = mergeFYCapitalGain(merged.FY[fy], gain)
+				}
+			}
+			capitalGains[account] = merged
+		}
 	}
 
 	return CapitalGainsResponse{CapitalGains: capitalGains, Totals: ComputeCapitalGainTotals(capitalGains)}
@@ -76,6 +87,18 @@ func ComputeCapitalGainTotals(gains map[string]CapitalGain) map[string]FYCapital
 	}
 
 	return totals
+}
+
+func mergeFYCapitalGain(a, b FYCapitalGain) FYCapitalGain {
+	a.Units = a.Units.Add(b.Units)
+	a.PurchasePrice = a.PurchasePrice.Add(b.PurchasePrice)
+	a.SellPrice = a.SellPrice.Add(b.SellPrice)
+	a.Tax = taxation.Add(a.Tax, b.Tax)
+	a.PostingPairs = append(a.PostingPairs, b.PostingPairs...)
+	if a.PostingPairs == nil {
+		a.PostingPairs = []PostingPair{}
+	}
+	return a
 }
 
 func computeCapitalGains(db *gorm.DB, account string, commodity config.Commodity, postings []posting.Posting) CapitalGain {

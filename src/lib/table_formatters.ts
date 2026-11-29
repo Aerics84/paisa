@@ -32,7 +32,7 @@ export function indendedAssetAccountName(cell: CellComponent) {
   return `
 <span class="truncate" style="display: inline-block; max-width: 100%; vertical-align: bottom;" title="${_.escape(account)}">
   <span class="has-text-grey custom-icon">${iconText(account)}</span>
-  <a href="/assets/gain/${account}"${commodityAttributes(data)}>${lastName(account)}</a>
+  <a href="/assets/gain/${_.escape(account)}"${commodityAttributes(data)}>${_.escape(lastName(account))}</a>
   <span class="has-text-grey-light is-size-7">${children}</span>
 </span>
 `;
@@ -48,7 +48,7 @@ export function indendedLiabilityAccountName(cell: CellComponent) {
   return `
 <span class="truncate" style="display: inline-block; max-width: 100%; vertical-align: bottom;" title="${_.escape(account)}">
   <span class="has-text-grey custom-icon">${iconText(account)}</span>
-  <span>${lastName(account)}</span>
+  <span>${_.escape(lastName(account))}</span>
   <span class="has-text-grey-light is-size-7">${children}</span>
 </span>
 `;
@@ -60,7 +60,7 @@ export function accountName(cell: CellComponent) {
   return `
 <span class="truncate" style="display: inline-block; max-width: 100%; vertical-align: bottom;" title="${_.escape(account)}">
   <span class="has-text-grey custom-icon">${iconText(account)}</span>
-  <a href="/assets/gain/${account}"${commodityAttributes(data)}>${account}</a>
+  <a href="/assets/gain/${_.escape(account)}"${commodityAttributes(data)}>${_.escape(account)}</a>
 </span>
 `;
 }

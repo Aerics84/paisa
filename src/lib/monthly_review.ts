@@ -216,6 +216,10 @@ export function positionName(account: string): { label: string; displayName: str
  * points are serialized as month keys.
  */
 export function formatMonthLabel(value: string): string {
-  const date = value.length === 7 ? dayjs(value + "-01") : dayjs(value);
+  // Checking-history months arrive as RFC3339 timestamps. Parsing the instant
+  // shifts the month for browsers west of the server offset, so keep the
+  // calendar bucket from the wire string.
+  const month = value.length >= 7 ? value.slice(0, 7) : value;
+  const date = month.length === 7 ? dayjs(month + "-01") : dayjs(month);
   return date.isValid() ? date.format("MMM YY") : value;
 }

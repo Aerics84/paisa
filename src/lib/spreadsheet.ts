@@ -570,6 +570,16 @@ function parseEuropeanNumber(value: string) {
     decimalSeparator = ".";
   }
 
+  // A separator followed by exactly three digits repeated in groups is a
+  // thousands separator, not a decimal point ("1.000" = 1000, "95.500" =
+  // 95500). This matters for German broker exports.
+  if (lastComma === -1 && /^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    return Number(normalized.replace(/\./g, ""));
+  }
+  if (lastDot === -1 && /^\d{1,3}(?:,\d{3})+$/.test(normalized)) {
+    return Number(normalized.replace(/,/g, ""));
+  }
+
   let normalizedDigits = normalized;
   if (decimalSeparator === ",") {
     normalizedDigits = normalizedDigits.replace(/\./g, "").replace(",", ".");

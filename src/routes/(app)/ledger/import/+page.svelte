@@ -80,7 +80,7 @@
   );
 
   async function save() {
-    if ($readonly) return;
+    if ($readonly) return false;
     const { template, saved, message } = await upsertTemplate(
       {
         name: saveAsName,
@@ -95,7 +95,7 @@
         type: "is-danger",
         duration: 10000
       });
-      return;
+      return false;
     }
 
     ({ templates } = await getTemplates({ background: true }));
@@ -110,6 +110,7 @@
     });
 
     $templateEditorState = _.assign({}, $templateEditorState, { hasUnsavedChanges: false });
+    return true;
   }
 
   async function remove() {
@@ -192,12 +193,16 @@
   });
 
   async function handleFilesSelect(e: { detail: { acceptedFiles: File[] } }) {
-    const { acceptedFiles } = e.detail;
+    const acceptedFiles = e.detail?.acceptedFiles ?? [];
+    if (acceptedFiles.length === 0) {
+      parseErrorMessage = $t("ledger.import.parseFailed");
+      return;
+    }
 
     const { parse, asRows } = await getSpreadsheetModule();
     const results = await parse(acceptedFiles[0]);
-    if (results.error) {
-      parseErrorMessage = results.error;
+    if (results.error || (results.data ?? []).length === 0) {
+      parseErrorMessage = results.error ?? $t("ledger.import.parseFailed");
     } else {
       parseErrorMessage = null;
       data = results.data;
@@ -330,7 +335,10 @@
     <button
       class="button is-success"
       disabled={_.isEmpty(saveAsName) || saveAsNameDuplicate}
-      onclick={(e) => save() && close(e)}>{$t("common.create")}</button
+      onclick={async (e) => {
+        if (await save()) close(e);
+      }}>{$t("common.create")}</button
+    >
     >
     <button class="button" onclick={(e) => close(e)}>{$t("common.cancel")}</button>
   </svelte:fragment>

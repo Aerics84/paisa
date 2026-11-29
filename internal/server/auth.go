@@ -3,9 +3,11 @@ package server
 import (
 	"crypto/subtle"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -60,24 +62,37 @@ func HandleLogin(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limitKey := rateLimitKey(c)
 
-		if _, detail, err := rateLimiter.RateLimitCtx(c.Request.Context(), limitKey, 0); err == nil && detail.Remaining <= 0 {
-			c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many login attempts. Try again later."})
-			return
-		}
-
-		failed := func() {
-			rateLimiter.RateLimitCtx(c.Request.Context(), limitKey, 1)
-		}
-
 		var request loginRequest
 		if err := c.ShouldBindJSON(&request); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 			return
 		}
 
+		// Throttle both the source address and the targeted account. Rotating
+		// IPs must not turn the login into an unlimited password oracle.
+		usernameKey := "user:" + strings.ToLower(strings.TrimSpace(request.Username))
+		limited := func(key string) bool {
+			_, detail, err := rateLimiter.RateLimitCtx(c.Request.Context(), key, 0)
+			return err == nil && detail.Remaining <= 0
+		}
+		if limited(limitKey) || (usernameKey != "user:" && limited(usernameKey)) {
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": "Too many login attempts. Try again later."})
+			return
+		}
+
+		failed := func() {
+			rateLimiter.RateLimitCtx(c.Request.Context(), limitKey, 1)
+			if usernameKey != "user:" {
+				rateLimiter.RateLimitCtx(c.Request.Context(), usernameKey, 1)
+			}
+		}
+
 		cfg := deps.Config.Get()
 		account, found := findUserAccount(cfg.UserAccounts, request.Username)
 		if !found || request.Password == "" {
+			// Spend the same Argon2 work for unknown users so response timing
+			// does not reveal whether a username exists.
+			_, _, _ = utils.VerifyPassword(dummyPasswordHash(), request.Password)
 			failed()
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid username or password"})
 			return
@@ -214,6 +229,23 @@ func HandleHash(deps Deps) gin.HandlerFunc {
 	}
 }
 
+var (
+	dummyHashOnce sync.Once
+	dummyHash     string
+)
+
+func dummyPasswordHash() string {
+	dummyHashOnce.Do(func() {
+		hash, err := utils.HashPassword("paisa-dummy-password-not-used")
+		if err != nil {
+			log.Warnf("could not create dummy password hash: %v", err)
+			return
+		}
+		dummyHash = hash
+	})
+	return dummyHash
+}
+
 func findUserAccount(accounts []config.UserAccount, username string) (config.UserAccount, bool) {
 	for _, account := range accounts {
 		if subtle.ConstantTimeCompare([]byte(account.Username), []byte(username)) == 1 {
@@ -305,7 +337,9 @@ func CSRFMiddleware() gin.HandlerFunc {
 }
 
 func newAuthRateLimiter() throttled.RateLimiterCtx {
-	store, err := memstore.NewCtx(10)
+	// A tiny LRU let an attacker rotate 11 source addresses and evict their
+	// own failure counter. Keep enough keys for realistic IPv6/proxy churn.
+	store, err := memstore.NewCtx(65536)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -330,11 +364,11 @@ func TokenAuthMiddleware(deps Deps) gin.HandlerFunc {
 	rateLimiter := newAuthRateLimiter()
 
 	return func(c *gin.Context) {
-		cfg := deps.Config.Get()
-		if len(cfg.UserAccounts) == 0 || !strings.HasPrefix(c.Request.URL.Path, "/api") {
+		if !deps.Config.HasUserAccounts() || !strings.HasPrefix(c.Request.URL.Path, "/api") {
 			c.Next()
 			return
 		}
+		cfg := deps.Config.Get()
 
 		// Public paths are exempt from the general limiter. In particular, the
 		// SPA can fire many parallel requests when a session expires; those 401s
@@ -376,6 +410,49 @@ func TokenAuthMiddleware(deps Deps) gin.HandlerFunc {
 
 		rateLimiter.RateLimitCtx(c.Request.Context(), rateLimitKey(c), 1)
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Invalid username or password"})
+	}
+}
+
+// UnconfiguredLocalOnlyMiddleware closes the otherwise unauthenticated API on
+// a fresh installation. Until the first user account exists, non-loopback
+// clients may only reach the bootstrap endpoints; everything else would let a
+// network peer read the ledger, replace the journal or configure an account.
+func isLoopbackHost(host string) bool {
+	switch host {
+	case "":
+		return false
+	case "localhost":
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func UnconfiguredLocalOnlyMiddleware(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !enforceUnconfiguredLocalOnly.Load() ||
+			deps.Config.HasUserAccounts() ||
+			isLoopbackOnboardingRequest(c) ||
+			remoteOnboardingAllowed() {
+			c.Next()
+			return
+		}
+
+		path := c.Request.URL.Path
+		allowed := path == "/api/ping" ||
+			path == "/api/version" ||
+			path == "/api/onboarding" ||
+			path == "/api/init" ||
+			strings.HasPrefix(path, "/api/auth/") ||
+			(c.Request.Method == http.MethodGet && path == "/api/config")
+		if allowed {
+			c.Next()
+			return
+		}
+
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+			"error": "Finish configuration from localhost before using the API remotely.",
+		})
 	}
 }
 

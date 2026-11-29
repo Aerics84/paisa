@@ -48,9 +48,27 @@ func GetHarvest(deps Deps) HarvestResponse {
 	})
 	postings := query.Init(db).Like("Assets:%").Commodities(commodities).All()
 	byAccount := lo.GroupBy(postings, func(p posting.Posting) string { return p.Account })
-	harvestables := lo.MapValues(byAccount, func(postings []posting.Posting, account string) Harvestable {
-		return computeHarvestable(db, account, c.FindByName(postings[0].Commodity), postings)
-	})
+	harvestables := map[string]Harvestable{}
+	for _, account := range utils.SortedKeys(byAccount) {
+		byCommodity := lo.GroupBy(byAccount[account], func(p posting.Posting) string { return p.Commodity })
+		merged := Harvestable{Account: account, HarvestBreakdown: []HarvestBreakdown{}}
+		for _, commodityName := range utils.SortedKeys(byCommodity) {
+			one := computeHarvestable(db, account, c.FindByName(commodityName), byCommodity[commodityName])
+			if merged.TaxCategory == "" {
+				merged.TaxCategory = one.TaxCategory
+			}
+			merged.TotalUnits = merged.TotalUnits.Add(one.TotalUnits)
+			merged.HarvestableUnits = merged.HarvestableUnits.Add(one.HarvestableUnits)
+			merged.UnrealizedGain = merged.UnrealizedGain.Add(one.UnrealizedGain)
+			merged.TaxableUnrealizedGain = merged.TaxableUnrealizedGain.Add(one.TaxableUnrealizedGain)
+			merged.HarvestBreakdown = append(merged.HarvestBreakdown, one.HarvestBreakdown...)
+			if one.CurrentUnitPrice.GreaterThan(merged.CurrentUnitPrice) {
+				merged.CurrentUnitPrice = one.CurrentUnitPrice
+				merged.CurrentUnitDate = one.CurrentUnitDate
+			}
+		}
+		harvestables[account] = merged
+	}
 	return HarvestResponse{Harvestables: harvestables}
 }
 
@@ -58,9 +76,15 @@ func computeHarvestable(db *gorm.DB, account string, commodity config.Commodity,
 	available := accounting.FIFO(postings)
 
 	today := utils.EndOfToday()
-	currentPrice := service.GetUnitPrice(db, commodity.Name, today)
+	currentPrice, found := service.FindUnitPrice(db, commodity.Name, today)
 
 	harvestable := Harvestable{Account: account, TaxCategory: string(commodity.TaxCategory), HarvestBreakdown: []HarvestBreakdown{}, CurrentUnitPrice: currentPrice.Value, CurrentUnitDate: currentPrice.Date}
+	if !found || !currentPrice.Value.GreaterThan(decimal.Zero) {
+		// Never present a missing quote as a 100% loss.
+		harvestable.CurrentUnitPrice = decimal.Zero
+		harvestable.CurrentUnitDate = time.Time{}
+		return harvestable
+	}
 	cutoff := utils.Now().AddDate(0, 0, -commodity.Harvest)
 	for _, p := range available {
 		harvestable.TotalUnits = harvestable.TotalUnits.Add(p.Quantity)

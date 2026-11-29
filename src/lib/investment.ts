@@ -18,6 +18,9 @@ import { generateColorScheme } from "./colors";
 import type dayjs from "dayjs";
 
 function financialYear(card: InvestmentYearlyCard) {
+  if (card.start_date.year() === card.end_date.year()) {
+    return card.start_date.format("YYYY");
+  }
   return `${card.start_date.format("YYYY")} - ${card.end_date.format("YY")}`;
 }
 

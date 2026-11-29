@@ -26,7 +26,7 @@ func Register(postings []posting.Posting) []Balance {
 	balances := make([]Balance, 0)
 	current := Balance{Quantity: decimal.Zero}
 	for _, p := range postings {
-		sameDay := p.Date == current.Date
+		sameDay := p.Date.Equal(current.Date)
 		current = Balance{Date: p.Date, Quantity: p.Quantity.Add(current.Quantity), Commodity: p.Commodity}
 		if sameDay {
 			balances = balances[:len(balances)-1]
@@ -92,7 +92,36 @@ func FilterByGlob(postings []posting.Posting, accounts []string) []posting.Posti
 	})
 }
 
+// FIFO returns the remaining lots after every sale has consumed its own
+// commodity's oldest lots. The queue is keyed by commodity: a single account
+// can hold several commodities, and a sale of one must never consume a lot of
+// another.
 func FIFO(postings []posting.Posting) []posting.Posting {
+	byCommodity := make(map[string][]posting.Posting)
+	order := make([]string, 0)
+	for _, p := range postings {
+		if _, found := byCommodity[p.Commodity]; !found {
+			order = append(order, p.Commodity)
+		}
+		byCommodity[p.Commodity] = append(byCommodity[p.Commodity], p)
+	}
+
+	remaining := make([]posting.Posting, 0, len(postings))
+	for _, commodity := range order {
+		remaining = append(remaining, fifoSingleCommodity(byCommodity[commodity])...)
+	}
+
+	sort.SliceStable(remaining, func(i, j int) bool {
+		if remaining[i].Date.Equal(remaining[j].Date) {
+			return remaining[i].ID < remaining[j].ID
+		}
+		return remaining[i].Date.Before(remaining[j].Date)
+	})
+
+	return remaining
+}
+
+func fifoSingleCommodity(postings []posting.Posting) []posting.Posting {
 	available := make([]posting.Posting, 0, len(postings))
 	head := 0
 	for _, p := range postings {
@@ -193,8 +222,8 @@ func RunningBalance(db *gorm.DB, postings []posting.Posting) []Point {
 			if utils.IsCurrency(commodity) {
 				balance = balance.Add(quantity)
 			} else {
-				price := service.GetUnitPrice(db, commodity, start)
-				if !price.Value.Equal(decimal.Zero) {
+				price, found := service.FindUnitPrice(db, commodity, start)
+				if found && price.Value.GreaterThan(decimal.Zero) {
 					balance = balance.Add(quantity.Mul(price.Value))
 				} else {
 					balance = balance.Add(quantity)
@@ -226,8 +255,9 @@ func PopulateBalance(postings []posting.Posting) []posting.Posting {
 	accumulator := make(map[string]decimal.Decimal)
 
 	for i, p := range postings {
-		accumulator[p.Account] = accumulator[p.Account].Add(p.Quantity)
-		postings[i].Balance = accumulator[p.Account]
+		key := p.Account + "\x00" + p.Commodity
+		accumulator[key] = accumulator[key].Add(p.Quantity)
+		postings[i].Balance = accumulator[key]
 	}
 	return postings
 }
@@ -240,10 +270,14 @@ func GroupByAccount(posts []posting.Posting) map[string][]posting.Posting {
 
 func GroupByMonthlyBillingCycle(postsings []posting.Posting, billDate int) map[string][]posting.Posting {
 	return lo.GroupBy(postsings, func(p posting.Posting) string {
-		if p.Date.Day() > billDate {
-			return utils.BeginningOfMonth(p.Date).AddDate(0, 1, 0).Format("2006-01")
-		} else {
-			return p.Date.Format("2006-01")
+		effectiveBillDay := billDate
+		lastDay := time.Date(p.Date.Year(), p.Date.Month()+1, 0, 0, 0, 0, 0, p.Date.Location()).Day()
+		if effectiveBillDay > lastDay {
+			effectiveBillDay = lastDay
 		}
+		if p.Date.Day() > effectiveBillDay {
+			return utils.BeginningOfMonth(p.Date).AddDate(0, 1, 0).Format("2006-01")
+		}
+		return p.Date.Format("2006-01")
 	})
 }

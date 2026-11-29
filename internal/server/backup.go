@@ -3,6 +3,7 @@ package server
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/ananthakumaran/paisa/internal/config"
 	"github.com/ananthakumaran/paisa/internal/ledger"
+	"github.com/ananthakumaran/paisa/internal/model/import_rule"
 	"github.com/gin-gonic/gin"
 	log "github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
+	"gorm.io/gorm"
 )
 
 var passwordLinePattern = regexp.MustCompile(`(?im)^(\s*(?:-\s*)?password\s*:\s*)(?:"[^"]*"|'[^']*'|[^,\r\n}]+)`)
@@ -32,7 +35,17 @@ func GenerateBackupZip(store *config.Store, includeSecrets bool) ([]byte, string
 	return generateBackupZip(store, includeSecrets, ledger.Cli().Files)
 }
 
+// GenerateBackupZipWithDB additionally exports user data that lives only in
+// SQLite (import rules) and the import manifests kept next to the config.
+func GenerateBackupZipWithDB(store *config.Store, includeSecrets bool, db *gorm.DB) ([]byte, string, error) {
+	return generateBackupZipWithExtras(store, includeSecrets, ledger.Cli().Files, db)
+}
+
 func generateBackupZip(store *config.Store, includeSecrets bool, listJournalFiles func(string) ([]string, error)) ([]byte, string, error) {
+	return generateBackupZipWithExtras(store, includeSecrets, listJournalFiles, nil)
+}
+
+func generateBackupZipWithExtras(store *config.Store, includeSecrets bool, listJournalFiles func(string) ([]string, error), db *gorm.DB) ([]byte, string, error) {
 	buf := new(bytes.Buffer)
 	zipWriter := zip.NewWriter(buf)
 
@@ -96,6 +109,7 @@ func generateBackupZip(store *config.Store, includeSecrets bool, listJournalFile
 
 	addedSources := make(map[string]bool)
 	usedZipPaths := make(map[string]bool)
+	skipped := make([]string, 0)
 	for _, file := range journalFiles {
 		if file == "" {
 			continue
@@ -117,10 +131,12 @@ func generateBackupZip(store *config.Store, includeSecrets bool, listJournalFile
 
 		if !isPathSafe(file) {
 			log.WithField("path", file).Warn("Skipping file outside allowed directory during backup")
+			skipped = append(skipped, file+" (outside allowed directory)")
 			continue
 		}
 		if isDatabaseFile(file) {
 			log.WithField("path", file).Debug("Skipping database file during backup")
+			skipped = append(skipped, file+" (database)")
 			continue
 		}
 
@@ -211,6 +227,49 @@ func generateBackupZip(store *config.Store, includeSecrets bool, listJournalFile
 		})
 	}
 
+	if db != nil {
+		if rules, err := import_rule.All(db); err == nil {
+			if data, marshalErr := json.MarshalIndent(rules, "", "  "); marshalErr == nil {
+				if err := addFileToZip("data/import_rules.json", data, time.Now()); err != nil {
+					log.WithError(err).Warn("Failed to add import rules to backup")
+				}
+			}
+		}
+
+		importRoot := filepath.Join(configRoot, "imports")
+		if info, err := os.Stat(importRoot); err == nil && info.IsDir() {
+			_ = filepath.WalkDir(importRoot, func(path string, entry os.DirEntry, walkErr error) error {
+				if walkErr != nil || entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+					return nil
+				}
+				relPath, err := filepath.Rel(importRoot, path)
+				if err != nil {
+					return nil
+				}
+				content, err := os.ReadFile(path)
+				if err != nil {
+					skipped = append(skipped, path+" (unreadable import manifest)")
+					return nil
+				}
+				if err := addFileToZip("imports/"+filepath.ToSlash(relPath), content, time.Now()); err != nil {
+					log.WithError(err).Warn("Failed to add import manifest to backup")
+				}
+				return nil
+			})
+		}
+	}
+
+	if len(skipped) > 0 {
+		manifest, err := json.MarshalIndent(map[string]any{
+			"generated_at": time.Now().UTC().Format(time.RFC3339),
+			"skipped":      skipped,
+			"note":         "Files listed under skipped are not part of this archive.",
+		}, "", "  ")
+		if err == nil {
+			_ = addFileToZip("backup-manifest.json", manifest, time.Now())
+		}
+	}
+
 	if err := zipWriter.Close(); err != nil {
 		return nil, "", fmt.Errorf("failed to finalize backup zip: %w", err)
 	}
@@ -230,7 +289,7 @@ func HandleExportBackup(deps Deps) gin.HandlerFunc {
 			"ip":              c.ClientIP(),
 		}).Info("Exporting backup archive")
 
-		zipData, filename, err := GenerateBackupZip(deps.Config, includeSecrets)
+		zipData, filename, err := GenerateBackupZipWithDB(deps.Config, includeSecrets, deps.DB)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return

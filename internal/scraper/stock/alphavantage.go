@@ -56,15 +56,16 @@ func (p AlphaVantageExchangePrice) Less(o btree.Item) bool {
 }
 
 // alphaVantageHTTPClient is overridden in tests.
-var alphaVantageHTTPClient = http.DefaultClient
+var alphaVantageHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 func fetch[R any](url string, response *R) error {
 	resp, err := alphaVantageHTTPClient.Get(url)
 	if err != nil {
 		return err
 	}
+	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return err
 	}
@@ -202,17 +203,16 @@ func (p *AlphaVantagePriceProvider) AutoCompleteFields() []price.AutoCompleteFie
 	}
 }
 
-func (p *AlphaVantagePriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
+func (p *AlphaVantagePriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
 	apiKey := filter["apikey"]
 	ticker := filter["ticker"]
 	if apiKey == "" || ticker == "" {
-		return []price.AutoCompleteItem{}
+		return []price.AutoCompleteItem{}, nil
 	}
 
 	response, err := searchTicker(apiKey, ticker)
 	if err != nil {
-		log.Error(err)
-		return []price.AutoCompleteItem{}
+		return nil, err
 	}
 
 	return lo.Map(response.BestMatches, func(match Match, _ int) price.AutoCompleteItem {
@@ -220,8 +220,7 @@ func (p *AlphaVantagePriceProvider) AutoComplete(db *gorm.DB, field string, filt
 			Label: match.Name + " (" + match.Region + ", " + match.Type + ", " + match.Currency + ", " + match.Symbol + ")",
 			ID:    strings.Join([]string{apiKey, match.Symbol, match.Currency}, ":"),
 		}
-	})
-
+	}), nil
 }
 
 func (p *AlphaVantagePriceProvider) ClearCache(db *gorm.DB) {

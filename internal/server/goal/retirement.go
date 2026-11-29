@@ -44,7 +44,33 @@ func calculateAverageExpense(db *gorm.DB, conf config.RetirementGoal) decimal.De
 	end := utils.BeginningOfMonth(now)
 	start := end.AddDate(-2, 0, 0)
 	expenses := accounting.FilterByGlob(query.Init(db).UntilToday().Like("Expenses:%").Where("date between ? AND ?", start, end).All(), conf.Expenses)
-	return utils.SumBy(expenses, func(p posting.Posting) decimal.Decimal { return p.Amount }).Div(decimal.NewFromInt(2))
+	if len(expenses) == 0 {
+		return decimal.Zero
+	}
+
+	earliest := expenses[0].Date
+	for _, p := range expenses[1:] {
+		if p.Date.Before(earliest) {
+			earliest = p.Date
+		}
+	}
+	months := completeMonthsBetween(earliest, end)
+	if months <= 0 {
+		months = 1
+	}
+	total := utils.SumBy(expenses, func(p posting.Posting) decimal.Decimal { return p.Amount })
+	return total.Mul(decimal.NewFromInt(12)).Div(decimal.NewFromInt(int64(months)))
+}
+
+// completeMonthsBetween counts the complete months from the first recorded
+// posting to the end of the averaging window. Dividing by a fixed two years
+// understates the target by a multiple for a young ledger.
+func completeMonthsBetween(from time.Time, end time.Time) int {
+	months := (end.Year()-from.Year())*12 + int(end.Month()-from.Month())
+	if months < 0 {
+		return 0
+	}
+	return months
 }
 
 func calculateMonthlyContribution(postings []posting.Posting, current time.Time) decimal.Decimal {

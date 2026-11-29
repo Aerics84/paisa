@@ -1,7 +1,7 @@
 <script lang="ts">
   import { afterNavigate, beforeNavigate } from "$app/navigation";
   import { onDestroy, onMount } from "svelte";
-  import { followCursor, delegate, hideAll } from "tippy.js";
+  import { followCursor, delegate, hideAll, type Instance } from "tippy.js";
   import _ from "lodash";
   import Spinner from "$lib/components/Spinner.svelte";
   import PreviewNavbar from "$lib/components/PreviewNavbar.svelte";
@@ -10,8 +10,14 @@
 
   let { children } = $props();
 
+  let tippyInstances: Instance[] = [];
+
   function clearTippy() {
     hideAll();
+    for (const instance of tippyInstances) {
+      instance.destroy();
+    }
+    tippyInstances = [];
   }
 
   let sidebarOpen = $state(false);
@@ -44,33 +50,35 @@
   });
 
   function setupTippy() {
-    delegate("body", {
-      target: "[data-tippy-content]",
-      theme: "light",
-      onShow: (instance) => {
-        const content = instance.reference.getAttribute("data-tippy-content");
-        if (!_.isEmpty(content)) {
-          instance.setContent(content);
-        } else {
-          return false;
-        }
-      },
-      maxWidth: "none",
-      delay: 0,
-      allowHTML: true,
-      followCursor: true,
-      popperOptions: {
-        modifiers: [
-          {
-            name: "flip",
-            options: {
-              fallbackPlacements: ["auto"]
-            }
+    tippyInstances.push(
+      ...delegate("body", {
+        target: "[data-tippy-content]",
+        theme: "light",
+        onShow: (instance) => {
+          const content = instance.reference.getAttribute("data-tippy-content");
+          if (!_.isEmpty(content)) {
+            instance.setContent(content);
+          } else {
+            return false;
           }
-        ]
-      },
-      plugins: [followCursor]
-    });
+        },
+        maxWidth: "none",
+        delay: 0,
+        allowHTML: true,
+        followCursor: true,
+        popperOptions: {
+          modifiers: [
+            {
+              name: "flip",
+              options: {
+                fallbackPlacements: ["auto"]
+              }
+            }
+          ]
+        },
+        plugins: [followCursor]
+      })
+    );
   }
 
   function prefixInternalLinks() {
@@ -95,6 +103,17 @@
     setupTippy();
     prefixInternalLinks();
   }
+
+  // Tables and charts add links after the initial navigation. Observe the DOM
+  // so those links still stay inside the preview shell.
+  $effect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    const observer = new MutationObserver(() => prefixInternalLinks());
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  });
 
   willClearTippy.subscribe(clearTippy);
   beforeNavigate(clearTippy);

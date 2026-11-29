@@ -60,19 +60,22 @@ func GetGermanyTax(deps Deps) GermanyTaxResponse {
 	years := map[string]*GermanyTaxYear{}
 
 	for _, account := range utils.SortedKeys(byAccount) {
-		for year, capitalIncome := range computeGermanyTaxByYear(account, byAccount[account]) {
-			reportYear := years[year]
-			if reportYear == nil {
-				reportYear = &GermanyTaxYear{
-					TaxYear:     year,
-					Settings:    deps.Config.Get().GermanyTax,
-					Summary:     taxation.GermanyTaxBreakdown{},
-					Accounts:    []GermanyTaxAccount{},
-					Diagnostics: []GermanyTaxDiagnostic{},
+		byCommodity := lo.GroupBy(byAccount[account], func(p posting.Posting) string { return p.Commodity })
+		for _, commodityName := range utils.SortedKeys(byCommodity) {
+			for year, capitalIncome := range computeGermanyTaxByYear(account, byCommodity[commodityName]) {
+				reportYear := years[year]
+				if reportYear == nil {
+					reportYear = &GermanyTaxYear{
+						TaxYear:     year,
+						Settings:    deps.Config.Get().GermanyTax,
+						Summary:     taxation.GermanyTaxBreakdown{},
+						Accounts:    []GermanyTaxAccount{},
+						Diagnostics: []GermanyTaxDiagnostic{},
+					}
+					years[year] = reportYear
 				}
-				years[year] = reportYear
+				reportYear.Accounts = append(reportYear.Accounts, capitalIncome)
 			}
-			reportYear.Accounts = append(reportYear.Accounts, capitalIncome)
 		}
 	}
 

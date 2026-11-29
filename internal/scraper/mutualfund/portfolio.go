@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -14,8 +15,13 @@ import (
 	"github.com/ananthakumaran/paisa/internal/model/portfolio"
 )
 
+var numericSchemeCode = regexp.MustCompile(`^[0-9]+$`)
+
 func GetPortfolio(schemeCode string, commodityName string) ([]*portfolio.Portfolio, error) {
 	log.Info("Fetching Mutual Fund portfolio from FinBodhi")
+	if !numericSchemeCode.MatchString(schemeCode) {
+		return nil, fmt.Errorf("invalid scheme code %q", schemeCode)
+	}
 	url := "https://mutualfund.finbodhi.com?default_format=JSON"
 	q := `
 SELECT coalesce(nullIf(i.issuer, ''), nullIf(i.name, ''), p.name) as name,
@@ -34,16 +40,23 @@ WHERE s.code = %s
 	query := fmt.Sprintf(q, schemeCode)
 
 	req, err := http.NewRequest("POST", url, strings.NewReader(query))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Add("Content-Type", "text/plain")
 	req.Header.Add("Authorization", "Basic cGxheTo=")
-	resp, err := http.DefaultClient.Do(req)
-
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("portfolio provider returned status %d", resp.StatusCode)
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return nil, err
 	}

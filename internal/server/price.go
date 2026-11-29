@@ -8,6 +8,8 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ananthakumaran/paisa/internal/cache"
+	"github.com/ananthakumaran/paisa/internal/config"
+	"github.com/ananthakumaran/paisa/internal/ledger"
 	"github.com/ananthakumaran/paisa/internal/model"
 	"github.com/ananthakumaran/paisa/internal/model/posting"
 	"github.com/ananthakumaran/paisa/internal/model/price"
@@ -24,7 +26,8 @@ func GetPrices(deps Deps) gin.H {
 	var commodities []string
 	result := db.Model(&posting.Posting{}).Where("commodity != ?", deps.Config.Get().DefaultCurrency).Distinct().Pluck("commodity", &commodities)
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		log.Error(result.Error)
+		return gin.H{"prices": map[string][]price.Price{}}
 	}
 
 	var prices = make(map[string][]price.Price)
@@ -56,8 +59,16 @@ func GetPriceProviders(db *gorm.DB) gin.H {
 }
 
 func ClearPriceCache(db *gorm.DB) gin.H {
-	err := price.DeleteAll(db)
-	if err != nil {
+	// Validate before deleting anything. A broken journal used to leave the
+	// database without any prices when the re-import failed.
+	if errors, _, err := ledger.Cli().ValidateFile(config.GetJournalPath()); err != nil {
+		if len(errors) > 0 {
+			return gin.H{"success": false, "message": errors[0].String()}
+		}
+		return gin.H{"success": false, "message": err.Error()}
+	}
+
+	if err := price.DeleteAll(db); err != nil {
 		return gin.H{"success": false, "message": err.Error()}
 	}
 
@@ -85,7 +96,10 @@ func GetPriceAutoCompletions(db *gorm.DB, request AutoCompleteRequest) (gin.H, e
 	if provider == nil {
 		return nil, errUnknownProvider
 	}
-	completions := provider.AutoComplete(db, request.Field, request.Filters)
+	completions, err := provider.AutoComplete(db, request.Field, request.Filters)
+	if err != nil {
+		return nil, err
+	}
 
 	completions = lo.Filter(completions, func(completion price.AutoCompleteItem, _ int) bool {
 		item := completion.Label

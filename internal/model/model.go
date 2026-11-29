@@ -44,15 +44,24 @@ func SyncJournal(db *gorm.DB) (string, error) {
 		return err.Error(), err
 	}
 
-	if err := price.UpsertAllByType(db, config.Unknown, prices); err != nil {
-		return err.Error(), err
-	}
-
 	postings, err := ledger.Cli().Parse(config.GetJournalPath(), prices)
 	if err != nil {
 		return err.Error(), err
 	}
-	posting.UpsertAll(db, postings)
+
+	// Publish journal prices and postings together. If either write fails, the
+	// database keeps the previous consistent snapshot instead of mixing new
+	// prices with old postings.
+	unlock := price.LockWrites()
+	defer unlock()
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		if err := price.ReplaceAllByType(tx, config.Unknown, prices); err != nil {
+			return err
+		}
+		return posting.ReplaceAll(tx, postings)
+	}); err != nil {
+		return err.Error(), err
+	}
 
 	return "", nil
 }
@@ -183,6 +192,37 @@ func fetchCommodityPrices(db *gorm.DB, commodity config.Commodity, provider pric
 		if err != nil {
 			return nil, false, err
 		}
+
+		// A syntactically valid but truncated provider response must not wipe
+		// years of history. Only accept a full replacement that still covers
+		// the stored date range.
+		if oldMin, oldMax, ok, err := price.DateRange(db, commodity.Type, name, code); err != nil {
+			return nil, false, err
+		} else if ok {
+			newMin, newMax := validated[0].Date, validated[0].Date
+			for _, p := range validated[1:] {
+				if p.Date.Before(newMin) {
+					newMin = p.Date
+				}
+				if p.Date.After(newMax) {
+					newMax = p.Date
+				}
+			}
+			// A short history that has existed for years may legitimately be
+			// refreshed with a shorter window (delisting, provider change), so
+			// only reject a clearly truncated multi-year series.
+			oldSpan := oldMax.Sub(oldMin)
+			truncatedStart := oldSpan > 365*24*time.Hour && newMin.After(oldMin.AddDate(0, 0, 90))
+			truncatedEnd := newMax.Before(oldMax.AddDate(0, 0, -7))
+			if truncatedStart || truncatedEnd {
+				return nil, false, fmt.Errorf(
+					"refusing to replace %s history %s..%s with a shorter response %s..%s",
+					name,
+					oldMin.Format("2006-01-02"), oldMax.Format("2006-01-02"),
+					newMin.Format("2006-01-02"), newMax.Format("2006-01-02"),
+				)
+			}
+		}
 		return validated, true, nil
 	}
 
@@ -253,7 +293,9 @@ func SyncCII(db *gorm.DB) error {
 	if err != nil {
 		return fmt.Errorf("Failed to fetch CII: %w", err)
 	}
-	cii.UpsertAll(db, ciis)
+	if err := cii.UpsertAll(db, ciis); err != nil {
+		return fmt.Errorf("Failed to store CII: %w", err)
+	}
 	return nil
 }
 
@@ -274,7 +316,9 @@ func SyncPortfolios(db *gorm.DB) error {
 			return fmt.Errorf("Failed to fetch portfolio for %s: %w", name, err)
 		}
 
-		portfolio.UpsertAll(db, commodity.Type, commodity.Price.Code, portfolios)
+		if err := portfolio.UpsertAll(db, commodity.Type, commodity.Price.Code, portfolios); err != nil {
+			return fmt.Errorf("Failed to store portfolio for %s: %w", name, err)
+		}
 	}
 	return nil
 }

@@ -249,6 +249,12 @@ func HandleCommitImport(deps Deps) gin.HandlerFunc {
 			return
 		}
 
+		// Serialize the whole read-validate-append-sync sequence with the editor
+		// and sheet writers. Otherwise the byte-offset rollback can truncate a
+		// concurrent edit or zero-pad the journal.
+		journalWriteMu.Lock()
+		defer journalWriteMu.Unlock()
+
 		defaultCommodity := req.Commodity
 		if defaultCommodity == "" {
 			defaultCommodity = deps.Config.Get().DefaultCurrency

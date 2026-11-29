@@ -1,6 +1,8 @@
 package cii
 
 import (
+	"fmt"
+
 	log "github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 )
@@ -11,37 +13,43 @@ type CII struct {
 	CostInflationIndex uint   `json:"cost_inflation_index"`
 }
 
-func UpsertAll(db *gorm.DB, ciis []*CII) {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Exec("DELETE FROM ciis").Error
-		if err != nil {
+// UpsertAll replaces the fetched CII table. An empty response is rejected so
+// a provider glitch cannot erase the tax data the capital-gains report needs.
+func UpsertAll(db *gorm.DB, ciis []*CII) error {
+	if len(ciis) == 0 {
+		return fmt.Errorf("cii: refusing to replace the index table with an empty response")
+	}
+
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("DELETE FROM ciis").Error; err != nil {
 			return err
 		}
+		rows := make([]CII, 0, len(ciis))
 		for _, cii := range ciis {
-			err := tx.Create(cii).Error
-			if err != nil {
-				return err
+			if cii != nil {
+				rows = append(rows, *cii)
 			}
 		}
-
-		return nil
+		return tx.CreateInBatches(&rows, 500).Error
 	})
-
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 
-func GetIndex(db *gorm.DB, financialYear string) uint {
+// GetIndex resolves the index for a financial year. A missing year falls back
+// to the nearest earlier index; only when no index exists at all is an error
+// returned, so callers can skip indexation instead of dividing by zero or
+// terminating the server.
+func GetIndex(db *gorm.DB, financialYear string) (uint, error) {
 	var cii CII
 	result := db.Where("financial_year = ?", financialYear).First(&cii)
 	if result.Error == gorm.ErrRecordNotFound {
-		log.Warnf("Cost Inflation Index not found for %s. Falling back to latest available value", financialYear)
-		result = db.Order("cost_inflation_index desc").First(&cii)
+		log.Warnf("Cost Inflation Index not found for %s. Falling back to the nearest earlier value", financialYear)
+		result = db.Where("financial_year <= ?", financialYear).Order("financial_year desc").First(&cii)
 	}
-
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		return 0, result.Error
 	}
-	return cii.CostInflationIndex
+	if cii.CostInflationIndex == 0 {
+		return 0, fmt.Errorf("cii: invalid zero index for financial year %s", cii.FinancialYear)
+	}
+	return cii.CostInflationIndex, nil
 }

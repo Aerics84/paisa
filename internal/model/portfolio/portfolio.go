@@ -19,25 +19,22 @@ type Portfolio struct {
 	Percentage        decimal.Decimal      `json:"percentage"`
 }
 
-func UpsertAll(db *gorm.DB, commodityType config.CommodityType, parentCommodityID string, portfolios []*Portfolio) {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Delete(&Portfolio{}, "commodity_type = ? and parent_commodity_id = ?", commodityType, parentCommodityID).Error
-		if err != nil {
+func UpsertAll(db *gorm.DB, commodityType config.CommodityType, parentCommodityID string, portfolios []*Portfolio) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&Portfolio{}, "commodity_type = ? and parent_commodity_id = ?", commodityType, parentCommodityID).Error; err != nil {
 			return err
 		}
+		rows := make([]Portfolio, 0, len(portfolios))
 		for _, portfolio := range portfolios {
-			err := tx.Create(portfolio).Error
-			if err != nil {
-				return err
+			if portfolio != nil {
+				rows = append(rows, *portfolio)
 			}
 		}
-
-		return nil
+		if len(rows) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(&rows, 500).Error
 	})
-
-	if err != nil {
-		log.Fatal(err)
-	}
 }
 
 func GetPortfolios(db *gorm.DB, parentCommodityID string) []Portfolio {
@@ -45,7 +42,7 @@ func GetPortfolios(db *gorm.DB, parentCommodityID string) []Portfolio {
 	result := db.Model(&Portfolio{}).Where("parent_commodity_id = ?", parentCommodityID).Find(&portfolios)
 
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		log.Error(result.Error)
 	}
 	return portfolios
 }
@@ -55,7 +52,7 @@ func GetAllParentCommodityIDs(db *gorm.DB) []string {
 	result := db.Model(&Portfolio{}).Distinct().Pluck("parent_commodity_id", &parentCommodityIDs)
 
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		log.Error(result.Error)
 	}
 	return parentCommodityIDs
 }

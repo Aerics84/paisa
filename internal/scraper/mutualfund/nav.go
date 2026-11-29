@@ -15,8 +15,12 @@ import (
 	"github.com/ananthakumaran/paisa/internal/model/price"
 )
 
+// defaultHTTPClient bounds every provider call. A hung provider must never
+// stall the shared price-sync runner forever.
+var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
+
 func GetNav(schemeCode string, commodityName string) ([]*price.Price, error) {
-	return GetNavWithClient(http.DefaultClient, schemeCode, commodityName)
+	return GetNavWithClient(defaultHTTPClient, schemeCode, commodityName)
 }
 
 // GetNavWithClient is GetNav with a caller-provided HTTP client so offline
@@ -30,7 +34,12 @@ func GetNavWithClient(client *http.Client, schemeCode string, commodityName stri
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("mfapi returned status %d", resp.StatusCode)
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -50,18 +59,29 @@ func GetNavWithClient(client *http.Client, schemeCode string, commodityName stri
 	}
 
 	var prices []*price.Price
+	skipped := 0
 	for _, data := range result.Data {
 		date, err := time.ParseInLocation("02-01-2006", data.Date, config.TimeZone())
 		if err != nil {
-			return nil, err
+			skipped++
+			continue
 		}
 		value, err := strconv.ParseFloat(data.Nav, 64)
-		if err != nil {
-			return nil, err
+		if err != nil || value <= 0 {
+			// NFO rows carry "N.A." and holiday rows carry 0. One such row must
+			// not discard the rest of the fund's history.
+			skipped++
+			continue
 		}
 
 		price := price.Price{Date: date, CommodityType: config.MutualFund, CommodityID: schemeCode, CommodityName: commodityName, Value: decimal.NewFromFloat(value)}
 		prices = append(prices, &price)
+	}
+	if len(prices) == 0 {
+		return nil, fmt.Errorf("mfapi returned no usable NAV rows for %s", schemeCode)
+	}
+	if skipped > 0 {
+		log.Warnf("Skipped %d invalid mfapi NAV rows for %s", skipped, schemeCode)
 	}
 	return prices, nil
 }

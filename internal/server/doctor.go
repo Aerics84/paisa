@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"html"
 	"math"
 	"net/url"
 	"path"
@@ -109,7 +110,7 @@ func ruleAssetRegisterNonNegative(deps Deps) []error {
 	for account, ps := range lo.GroupBy(assets, func(posting posting.Posting) string { return posting.Account }) {
 		for _, balance := range accounting.Register(ps) {
 			if balance.Quantity.LessThan(decimal.NewFromFloat(0.01).Neg()) {
-				errs = append(errs, errors.New(fmt.Sprintf("<b>%s</b> account went negative (%.2f) on %s", account, balance.Quantity.InexactFloat64(), balance.Date.Format(DATE_FORMAT))))
+				errs = append(errs, errors.New(fmt.Sprintf("<b>%s</b> account went negative (%.2f) on %s", html.EscapeString(account), balance.Quantity.InexactFloat64(), balance.Date.Format(DATE_FORMAT))))
 				break
 			}
 		}
@@ -123,7 +124,7 @@ func ruleNonCreditAccount(deps Deps) []error {
 	incomes := query.Init(db).Like("Income:%").NotLike("Income:CapitalGains:%").All()
 	for _, p := range incomes {
 		if p.Amount.GreaterThan(decimal.NewFromFloat(0.01)) {
-			errs = append(errs, errors.New(fmt.Sprintf("<b>%.4f</b> got credited to <b>%s</b> on %s", p.Amount.InexactFloat64(), p.Account, p.Date.Format(DATE_FORMAT))))
+			errs = append(errs, errors.New(fmt.Sprintf("<b>%.4f</b> got credited to <b>%s</b> on %s", p.Amount.InexactFloat64(), html.EscapeString(p.Account), p.Date.Format(DATE_FORMAT))))
 		}
 	}
 	return errs
@@ -154,7 +155,7 @@ func ruleNonDebitAccount(deps Deps) []error {
 			sum = sum.Add(p.Amount)
 		}
 		total = total.Add(sum)
-		lines = append(lines, fmt.Sprintf("<b>%s</b>: %d %s, %.2f %s", account, len(grouped[account]), pluralize("entry", "entries", len(grouped[account])), sum.InexactFloat64(), currency))
+		lines = append(lines, fmt.Sprintf("<b>%s</b>: %d %s, %.2f %s", html.EscapeString(account), len(grouped[account]), pluralize("entry", "entries", len(grouped[account])), sum.InexactFloat64(), currency))
 	}
 
 	// One aggregated hint instead of one entry per posting: refunds are a
@@ -267,7 +268,7 @@ func formatPosting(p posting.Posting, currency string) string {
 	}
 
 	postingUrl := fmt.Sprintf("/ledger/editor/%s#%d", url.PathEscape(p.FileName), p.TransactionBeginLine)
-	return fmt.Sprintf("<a href=\"%s\"> %s\t%s\t%s</a>", postingUrl, p.Date.Format(DATE_FORMAT), p.Account, price)
+	return fmt.Sprintf("<a href=\"%s\"> %s\t%s\t%s</a>", postingUrl, p.Date.Format(DATE_FORMAT), html.EscapeString(p.Account), price)
 }
 
 func ruleAllocationTargetMissingAssetAccounts(deps Deps) []error {
@@ -305,7 +306,7 @@ func ruleAllocationTargetMissingAssetAccounts(deps Deps) []error {
 	}
 
 	if len(ignoredAccounts) > 0 {
-		errs = append(errs, errors.New(fmt.Sprintf("The following asset accounts are not part of any asset allocation target: <b>%s</b>", strings.Join(ignoredAccounts, ", "))))
+		errs = append(errs, errors.New(fmt.Sprintf("The following asset accounts are not part of any asset allocation target: <b>%s</b>", html.EscapeString(strings.Join(ignoredAccounts, ", ")))))
 	}
 
 	return errs

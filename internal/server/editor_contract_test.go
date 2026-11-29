@@ -204,7 +204,8 @@ func TestEditorFileNamesUseForwardSlashes(t *testing.T) {
 	writeEditorFile(t, path, "2026-11-01 Nested\n")
 	writeEditorFile(t, path+".backup.2026-11-20-10-00-00.000", "2026-10-01 Old\n")
 
-	file := readLedgerFileWithVersions(base, path)
+	file, err := readLedgerFileWithVersions(base, path)
+	require.NoError(t, err)
 	require.Equal(t, "archive/old.ledger", file.Name)
 	require.Equal(t, []string{"archive/old.ledger.backup.2026-11-20-10-00-00.000"}, file.Versions)
 }

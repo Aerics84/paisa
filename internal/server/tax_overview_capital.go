@@ -33,31 +33,40 @@ func ComputeTaxOverviewCapitalIncome(investmentPostings, incomePostings, withhol
 	unmatchedSells := []posting.Posting{}
 
 	for _, account := range utils.SortedKeys(byAccount) {
-		byYear, unmatchedByYear := computeGermanyTaxByYearWithUnmatched(account, byAccount[account])
-		unmatchedSells = append(unmatchedSells, unmatchedByYear[year]...)
-		capitalIncome, ok := byYear[year]
-		if !ok {
-			continue
+		byCommodity := lo.GroupBy(byAccount[account], func(p posting.Posting) string { return p.Commodity })
+		accountGain := decimal.Zero
+		found := false
+		for _, commodityName := range utils.SortedKeys(byCommodity) {
+			byYear, unmatchedByYear := computeGermanyTaxByYearWithUnmatched(account, byCommodity[commodityName])
+			unmatchedSells = append(unmatchedSells, unmatchedByYear[year]...)
+			capitalIncome, ok := byYear[year]
+			if !ok {
+				continue
+			}
+			found = true
+			accountGain = accountGain.Add(capitalIncome.RealizedGain)
+
+			for _, pair := range capitalIncome.PostingPairs {
+				if pair.RealizedGain.GreaterThan(decimal.Zero) {
+					result.RealizedGains = result.RealizedGains.Add(pair.RealizedGain)
+				} else if pair.RealizedGain.LessThan(decimal.Zero) {
+					result.RealizedLosses = result.RealizedLosses.Add(pair.RealizedGain.Neg())
+				}
+
+				if pair.Sell.TransactionID == "" {
+					individualSales++
+				} else {
+					sellTransactionIDs[pair.Sell.TransactionID] = true
+				}
+			}
 		}
 
-		for _, pair := range capitalIncome.PostingPairs {
-			if pair.RealizedGain.GreaterThan(decimal.Zero) {
-				result.RealizedGains = result.RealizedGains.Add(pair.RealizedGain)
-			} else if pair.RealizedGain.LessThan(decimal.Zero) {
-				result.RealizedLosses = result.RealizedLosses.Add(pair.RealizedGain.Neg())
-			}
-
-			if pair.Sell.TransactionID == "" {
-				individualSales++
-			} else {
-				sellTransactionIDs[pair.Sell.TransactionID] = true
-			}
+		if found {
+			result.Accounts = append(result.Accounts, TaxOverviewCapitalIncomeAccount{
+				Account:      account,
+				RealizedGain: accountGain,
+			})
 		}
-
-		result.Accounts = append(result.Accounts, TaxOverviewCapitalIncomeAccount{
-			Account:      account,
-			RealizedGain: capitalIncome.RealizedGain,
-		})
 	}
 	result.Sales = len(sellTransactionIDs) + individualSales
 

@@ -1,24 +1,32 @@
 package india
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
-
-	"encoding/json"
+	"time"
 
 	"github.com/ananthakumaran/paisa/internal/model/cii"
 	log "github.com/sirupsen/logrus"
 )
 
+var httpClient = &http.Client{Timeout: 30 * time.Second}
+
 func GetCostInflationIndex() ([]*cii.CII, error) {
 	log.Info("Fetching Cost Inflation Index from FinBodhi")
-	resp, err := http.Get("https://india.finbodhi.com/api/cii/v2.json")
+	resp, err := httpClient.Get("https://india.finbodhi.com/api/cii/v2.json")
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		io.Copy(io.Discard, resp.Body)
+		return nil, fmt.Errorf("CII provider returned status %d", resp.StatusCode)
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return nil, err
 	}
@@ -39,9 +47,14 @@ func GetCostInflationIndex() ([]*cii.CII, error) {
 
 	var ciis []*cii.CII
 	for _, s := range result.Data {
+		if s.FinancialYear == "" || s.CostInflationIndex == 0 {
+			continue
+		}
 		c := cii.CII{FinancialYear: s.FinancialYear, CostInflationIndex: s.CostInflationIndex}
 		ciis = append(ciis, &c)
-
+	}
+	if len(ciis) == 0 {
+		return nil, fmt.Errorf("CII provider returned no usable rows")
 	}
 	return ciis, nil
 }

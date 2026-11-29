@@ -95,10 +95,7 @@ func filterOutInternalTransfers(db *gorm.DB, assets []posting.Posting, store *co
 }
 
 func isSalaryIncome(account string, store *config.Store) bool {
-	accounts := []string{"Income:Salary", "Income:Payroll"}
-	if configured := store.Get().SalaryIncomeAccounts; configured != nil {
-		accounts = *configured
-	}
+	accounts := store.SalaryIncomeAccounts()
 	for _, parent := range accounts {
 		if utils.IsSameOrParent(account, parent) {
 			return true

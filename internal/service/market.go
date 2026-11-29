@@ -29,7 +29,7 @@ func loadPriceCache(db *gorm.DB) *priceCache {
 	var prices []price.Price
 	result := db.Where("commodity_type != ?", config.Unknown).Find(&prices)
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		log.Error(result.Error)
 	}
 	cache := &priceCache{
 		pricesTree:        make(map[string]*btree.BTree),
@@ -47,7 +47,7 @@ func loadPriceCache(db *gorm.DB) *priceCache {
 	var postings []posting.Posting
 	result = db.Find(&postings)
 	if result.Error != nil {
-		log.Fatal(result.Error)
+		log.Error(result.Error)
 	}
 
 	commodities := make(map[string]struct{})
@@ -68,7 +68,8 @@ func loadPriceCache(db *gorm.DB) *priceCache {
 	for commodityName := range commodities {
 		result := db.Where("commodity_type = ? and commodity_name = ?", config.Unknown, commodityName).Find(&prices)
 		if result.Error != nil {
-			log.Fatal(result.Error)
+			log.Error(result.Error)
+			continue
 		}
 
 		postingPricesTree := btree.New(2)
@@ -103,6 +104,10 @@ func ensurePriceCache(db *gorm.DB) *priceCache {
 }
 
 func ClearPriceCache() {
+	// Hold the loader lock so an in-flight loadPriceCache cannot install its
+	// now-stale snapshot after this invalidation.
+	pcacheLock.Lock()
+	defer pcacheLock.Unlock()
 	pcache.Store(nil)
 }
 

@@ -59,13 +59,40 @@ func calculateXIRR(transactions []Transaction, initialGuess float64) float64 {
 		return x
 	}
 
-	guess := -0.99
-
-	for guess < 1.0 {
-		if x, ok := newtonXIRR(transactions, guess); ok {
-			return x
+	// Fall back to a bracketing search. The old fixed grid stopped at 100 %
+	// and could not reach the answer for real portfolios either.
+	npv := func(rate float64) float64 {
+		sum := 0.0
+		for _, tx := range transactions {
+			sum += tx.Amount / math.Pow(1+rate, tx.Years)
 		}
-		guess += 0.01
+		return sum
+	}
+
+	previousRate := -0.9999
+	previousValue := npv(previousRate)
+	for rate := -0.95; rate <= 10.0; rate += 0.05 {
+		value := npv(rate)
+		if value == 0 {
+			return rate
+		}
+		if (previousValue < 0 && value > 0) || (previousValue > 0 && value < 0) {
+			low, high := previousRate, rate
+			lowValue := previousValue
+			for range 100 {
+				mid := (low + high) / 2
+				midValue := npv(mid)
+				if (lowValue < 0) == (midValue < 0) {
+					low = mid
+					lowValue = midValue
+				} else {
+					high = mid
+				}
+			}
+			return (low + high) / 2
+		}
+		previousRate = rate
+		previousValue = value
 	}
 
 	log.Warn("XIRR didn't converge")

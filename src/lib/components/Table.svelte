@@ -1,6 +1,6 @@
 <script lang="ts">
   import { rem } from "$lib/utils";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { TabulatorFull as Tabulator, type ColumnDefinition } from "tabulator-tables";
 
   interface Props {
@@ -15,13 +15,14 @@
   let tabulator: Tabulator;
 
   $effect(() => {
-    if (data.length > 0) {
-      build();
-    }
+    build();
   });
 
   async function build() {
     if (data.length === 0) {
+      // Clearing the data must clear the rendered rows, otherwise stale rows
+      // stay visible after a filter or account switch.
+      tabulator?.setData([]);
       return;
     }
 
@@ -54,6 +55,11 @@
 
   onMount(() => {
     build();
+  });
+
+  onDestroy(() => {
+    tabulator?.destroy();
+    tabulator = undefined;
   });
 </script>
 

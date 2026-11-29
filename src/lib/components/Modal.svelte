@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
+  import { tick } from "svelte";
 
   interface Props {
     active?: boolean;
@@ -21,18 +22,72 @@
     bodyClass = "",
     headerClass = "",
     footerClass = "",
-    role = undefined,
-    ariaModal = undefined,
+    role = "dialog",
+    ariaModal = "true",
     ariaLabelledby = undefined,
     ariaLabel = undefined,
     ariaDescribedby = undefined,
     dialogElement = $bindable(null)
   }: Props = $props();
 
+  let previouslyFocused: HTMLElement | null = null;
+
   function close(_e: unknown) {
     active = !active;
   }
+
+  function focusableElements(): HTMLElement[] {
+    if (!dialogElement) return [];
+    return Array.from(
+      dialogElement.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((element) => element.offsetParent !== null || element === document.activeElement);
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (!active) return;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      active = false;
+      return;
+    }
+    if (event.key !== "Tab" || !dialogElement) return;
+
+    const elements = focusableElements();
+    if (elements.length === 0) {
+      event.preventDefault();
+      dialogElement.focus();
+      return;
+    }
+
+    const first = elements[0];
+    const last = elements[elements.length - 1];
+    const current = document.activeElement;
+    if (event.shiftKey && (current === first || current === dialogElement)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && current === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  $effect(() => {
+    if (active) {
+      previouslyFocused = document.activeElement as HTMLElement | null;
+      void tick().then(() => {
+        dialogElement?.focus();
+      });
+    } else if (previouslyFocused) {
+      previouslyFocused.focus?.();
+      previouslyFocused = null;
+    }
+  });
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <div class="modal" class:is-active={active}>
   <div

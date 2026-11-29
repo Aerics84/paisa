@@ -96,7 +96,7 @@ func TestParseCSVDebitCreditColumns(t *testing.T) {
 2026-09-16,Salary Deposit,,3500.00
 `
 
-	candidates, err := parseCSVRows(content, "", "", db, "en-IN", nil)
+	candidates, err := parseCSVRows(content, "", "", "", db, "en-IN", nil)
 	require.NoError(t, err)
 	require.Len(t, candidates, 2)
 
@@ -172,7 +172,7 @@ func TestNormalizeDateString(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		actual, ok := normalizeDateString(tc.input)
+		actual, ok := normalizeDateString(tc.input, "")
 		assert.Equal(t, tc.ok, ok, "unexpected parse result for %q", tc.input)
 		assert.Equal(t, tc.expected, actual, "unexpected date for %q", tc.input)
 	}
@@ -436,9 +436,10 @@ func TestDuplicateScoreExactMatch(t *testing.T) {
 	existing := []posting.Posting{duplicateTestPosting(t, "2026-10-11", "SWIGGY", 500)}
 
 	match, score, reason := findBestDuplicateMatch(import_rule.CandidateTransaction{
-		Date:   "2026-10-11",
-		Payee:  "SWIGGY",
-		Amount: 500,
+		Date:    "2026-10-11",
+		Payee:   "SWIGGY",
+		Amount:  500,
+		IsDebit: true,
 	}, existing)
 
 	require.NotNil(t, match)
@@ -453,9 +454,10 @@ func TestDuplicateScoreRejectsOldDate(t *testing.T) {
 	existing := []posting.Posting{duplicateTestPosting(t, "2026-10-01", "SWIGGY", 500)}
 
 	_, score, _ := findBestDuplicateMatch(import_rule.CandidateTransaction{
-		Date:   "2026-10-11",
-		Payee:  "SWIGGY",
-		Amount: 500,
+		Date:    "2026-10-11",
+		Payee:   "SWIGGY",
+		Amount:  500,
+		IsDebit: true,
 	}, existing)
 
 	assert.Less(t, score, 70)
@@ -465,9 +467,10 @@ func TestDuplicateScoreRejectsDifferentMerchant(t *testing.T) {
 	existing := []posting.Posting{duplicateTestPosting(t, "2026-10-11", "AMAZON", 500)}
 
 	_, score, _ := findBestDuplicateMatch(import_rule.CandidateTransaction{
-		Date:   "2026-10-11",
-		Payee:  "SWIGGY",
-		Amount: 500,
+		Date:    "2026-10-11",
+		Payee:   "SWIGGY",
+		Amount:  500,
+		IsDebit: true,
 	}, existing)
 
 	assert.Less(t, score, 70)
@@ -847,4 +850,27 @@ func TestIngestComputesContentHashFromProvenance(t *testing.T) {
 		importmanifest.ImportID("csv", "checking.csv", sha256HexString(content)),
 		result.ImportID,
 	)
+}
+
+func TestNormalizeDateStringUsesLocaleOrder(t *testing.T) {
+	us, ok := normalizeDateString("03/04/2026", "en-US")
+	require.True(t, ok)
+	assert.Equal(t, "2026-03-04", us)
+
+	de, ok := normalizeDateString("03/04/2026", "de-DE")
+	require.True(t, ok)
+	assert.Equal(t, "2026-04-03", de)
+}
+
+func TestDuplicateDetectionRejectsOppositeDirection(t *testing.T) {
+	existing := []posting.Posting{duplicateTestPosting(t, "2026-10-11", "SWIGGY", 500)}
+
+	_, score, _ := findBestDuplicateMatch(import_rule.CandidateTransaction{
+		Date:    "2026-10-11",
+		Payee:   "SWIGGY",
+		Amount:  500,
+		IsDebit: false,
+	}, existing)
+
+	assert.Less(t, score, 70)
 }

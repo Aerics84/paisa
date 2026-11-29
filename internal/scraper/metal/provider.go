@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm"
 )
 
-var metalHTTPClient = http.DefaultClient
+var metalHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 type PriceProvider struct {
 }
@@ -38,7 +38,7 @@ func (p *PriceProvider) AutoCompleteFields() []price.AutoCompleteField {
 	}
 }
 
-func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
+func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
 	return []price.AutoCompleteItem{
 		{Label: "Gold 999", ID: "gold-999"},
 		{Label: "Gold 995", ID: "gold-995"},
@@ -46,7 +46,7 @@ func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[strin
 		{Label: "Gold 750", ID: "gold-750"},
 		{Label: "Gold 585", ID: "gold-585"},
 		{Label: "Silver 999", ID: "silver-999"},
-	}
+	}, nil
 }
 
 func (p *PriceProvider) ClearCache(db *gorm.DB) {

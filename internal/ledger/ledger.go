@@ -177,26 +177,29 @@ func (HLedgerCLI) ValidateFile(journalPath string) ([]LedgerFileError, string, e
 		return errors, utils.Dos2Unix(output.String()), nil
 	}
 
-	re := regexp.MustCompile(`(?m)hledger: Error: [^:]*:([0-9:-]+)\n((?:.*\n)*)`)
+	// Greedy path capture so drive letters ("C:\...") and other colons in the
+	// file name are not mistaken for the line-number separator.
+	re := regexp.MustCompile(`(?m)^hledger: Error: (.+):([0-9]+)(?:-([0-9]+))?:?[ \t]*\r?\n((?:.*\r?\n)*)`)
 	matches := re.FindAllStringSubmatch(utils.Dos2Unix(error.String()), -1)
+	journalDir := filepath.Dir(journalPath)
 
 	for _, match := range matches {
-		lineRange := match[1]
-		var lineFrom uint64 = 1
-		var lineTo uint64 = 1
-
-		multiline := regexp.MustCompile(`^([0-9]+)-([0-9]+):?$`)
-		if multiline.MatchString(lineRange) {
-			lineMatch := multiline.FindStringSubmatch(lineRange)
-			lineFrom, _ = strconv.ParseUint(lineMatch[1], 10, 64)
-			lineTo, _ = strconv.ParseUint(lineMatch[2], 10, 64)
-		} else {
-			lineMatch := regexp.MustCompile(`^([0-9]+).*$`).FindStringSubmatch(lineRange)
-			lineFrom, _ = strconv.ParseUint(lineMatch[1], 10, 64)
-			lineTo = lineFrom
+		fileName := match[1]
+		if relative, err := filepath.Rel(journalDir, fileName); err == nil {
+			fileName = relative
+		}
+		lineFrom, _ := strconv.ParseUint(match[2], 10, 64)
+		lineTo := lineFrom
+		if match[3] != "" {
+			lineTo, _ = strconv.ParseUint(match[3], 10, 64)
 		}
 
-		errors = append(errors, LedgerFileError{LineFrom: lineFrom, LineTo: lineTo, Message: match[2]})
+		errors = append(errors, LedgerFileError{
+			FileName: fileName,
+			LineFrom: lineFrom,
+			LineTo:   lineTo,
+			Message:  strings.TrimSpace(match[4]),
+		})
 	}
 
 	return errors, "", err
@@ -419,6 +422,12 @@ func (Beancount) Parse(journalPath string, prices []price.Price) ([]*posting.Pos
 			pr := lookupPrice(pricesTree, costCurrency, date)
 			if !pr.Equal(decimal.Zero) {
 				amount = amount.Mul(pr)
+			} else {
+				// Storing the foreign amount as if it were the default currency
+				// silently corrupts cost basis and gains. Keep it visible in the
+				// log instead of failing the whole journal.
+				log.Warnf("No %s/%s rate on %s for %s %s; value may be misstated",
+					costCurrency, config.DefaultCurrency(), date.Format("2006-01-02"), record[Account], record[Commodity])
 			}
 		}
 
@@ -537,7 +546,10 @@ func parseHLedgerCommodities(journalPath string) ([]string, error) {
 	lines := strings.SplitSeq(utils.Dos2Unix(output.String()), "\n")
 
 	for line := range lines {
-		commodities = append(commodities, utils.UnQuote(strings.TrimSpace(line)))
+		commodity := utils.UnQuote(strings.TrimSpace(line))
+		if commodity != "" {
+			commodities = append(commodities, commodity)
+		}
 	}
 
 	return commodities, nil
@@ -557,11 +569,16 @@ func parseLedgerPrices(output string, defaultCurrency string) ([]price.Price, er
 			return nil, err
 		}
 
-		if target != defaultCurrency {
-			continue
-		}
-
 		commodity := utils.UnQuote(match[2])
+		if target != defaultCurrency {
+			// Accept the inverse direction (default currency priced in a foreign
+			// commodity) just like the hledger parser does.
+			if commodity != defaultCurrency || value.IsZero() {
+				continue
+			}
+			commodity = target
+			value = decimal.NewFromInt(1).Div(value)
+		}
 
 		date, err := time.ParseInLocation("2006/01/02", match[1], config.TimeZone())
 		if err != nil {
@@ -772,7 +789,7 @@ func parseBeancountIncludes(journalPath string, visited map[string]bool) []strin
 	return files
 }
 
-var journalIncludePattern = regexp.MustCompile(`(?m)^\s*include\s+(?:"([^"]+)"|'([^']+)'|(\S+))\s*$`)
+var journalIncludePattern = regexp.MustCompile(`(?m)^\s*include\s+(?:"([^"]+)"|'([^']+)'|(\S+))(?:\s*[;#].*)?\s*$`)
 
 // journalFiles walks the journal's include directives. Ledger and hledger
 // both resolve includes relative to the including file and support globs, so
@@ -865,8 +882,10 @@ func splitLedgerFiles(output string) []string {
 	return files
 }
 
+var amountParser = regexp.MustCompile(`^(-?[0-9.,]+(?:[Ee]-?[0-9]+)?)([^\d,.-]+|\s*"[^"]+")$|([^\d,.-]+|\s*"[^"]+"\s*)(-?[0-9.,]+(?:[Ee]-?[0-9]+)?)$`)
+
 func parseAmount(amount string) (string, decimal.Decimal, error) {
-	match := regexp.MustCompile(`^(-?[0-9.,]+(?:[Ee]-?[0-9]+)?)([^\d,.-]+|\s*"[^"]+")$|([^\d,.-]+|\s*"[^"]+"\s*)(-?[0-9.,]+(?:[Ee]-?[0-9]+)?)$`).FindStringSubmatch(amount)
+	match := amountParser.FindStringSubmatch(amount)
 	if len(match) == 0 {
 		log.Errorf("Could not parse amount: <%s>", amount)
 		return "", decimal.Zero, fmt.Errorf("Could not parse amount: <%s>", amount)
@@ -1252,11 +1271,20 @@ func buildHLedgerPostings(p HLedgerPosting, t HLedgerTransaction, pricesTree map
 
 	dir := filepath.Dir(config.GetJournalPath())
 	var fileName string
-	if !forecast {
-		fileName = t.TSourcePos[0].SourceName
-		if filepath.IsAbs(fileName) {
-			if relativePath, err := filepath.Rel(dir, fileName); err == nil {
-				fileName = relativePath
+	beginLine := uint64(0)
+	endLine := uint64(0)
+	if len(t.TSourcePos) > 0 {
+		beginLine = t.TSourcePos[0].SourceLine
+		endLine = beginLine
+		if len(t.TSourcePos) > 1 {
+			endLine = t.TSourcePos[1].SourceLine
+		}
+		if !forecast {
+			fileName = t.TSourcePos[0].SourceName
+			if filepath.IsAbs(fileName) {
+				if relativePath, err := filepath.Rel(dir, fileName); err == nil {
+					fileName = relativePath
+				}
 			}
 		}
 	}
@@ -1289,6 +1317,9 @@ func buildHLedgerPostings(p HLedgerPosting, t HLedgerTransaction, pricesTree map
 						pr = lookupPrice(pricesTree, amountPrice.Contents.Commodity, date)
 						if !pr.Equal(decimal.Zero) {
 							totalAmount = unconvertedTotal.Mul(pr)
+						} else {
+							log.Warnf("No %s/%s rate on %s for %s; value may be misstated",
+								amountPrice.Contents.Commodity, config.DefaultCurrency(), date.Format("2006-01-02"), p.Account)
 						}
 					}
 				} else {
@@ -1298,6 +1329,9 @@ func buildHLedgerPostings(p HLedgerPosting, t HLedgerTransaction, pricesTree map
 				pr := lookupPrice(pricesTree, amount.Commodity, date)
 				if !pr.Equal(decimal.Zero) {
 					totalAmount = decimal.NewFromFloat(amount.Quantity.Value).Mul(pr)
+				} else {
+					log.Warnf("No %s/%s rate on %s for %s; value may be misstated",
+						amount.Commodity, config.DefaultCurrency(), date.Format("2006-01-02"), p.Account)
 				}
 			}
 		}
@@ -1315,8 +1349,8 @@ func buildHLedgerPostings(p HLedgerPosting, t HLedgerTransaction, pricesTree map
 			TagPeriod:            tagPeriod,
 			TaxCategory:          taxCategory,
 			TaxCategoryLegacy:    taxCategoryLegacy,
-			TransactionBeginLine: t.TSourcePos[0].SourceLine,
-			TransactionEndLine:   t.TSourcePos[1].SourceLine,
+			TransactionBeginLine: beginLine,
+			TransactionEndLine:   endLine,
 			Forecast:             forecast,
 			FileName:             fileName,
 			Note:                 p.Comment,

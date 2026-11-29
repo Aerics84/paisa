@@ -20,6 +20,7 @@ import (
 	"github.com/ananthakumaran/paisa/internal/importer/ofx"
 	"github.com/ananthakumaran/paisa/internal/model/import_rule"
 	"github.com/ananthakumaran/paisa/internal/model/posting"
+	"github.com/ananthakumaran/paisa/internal/utils"
 	"gorm.io/gorm"
 )
 
@@ -28,7 +29,7 @@ const (
 	IngestionParserName = "paisa-import"
 	// IngestionParserVersion changes whenever parsing semantics change enough
 	// that a previously imported statement must be parsed again.
-	IngestionParserVersion = "1"
+	IngestionParserVersion = "2"
 )
 
 // ingestConfigDir is a seam so tests can keep manifests inside a temp directory.
@@ -236,7 +237,7 @@ func Ingest(db *gorm.DB, req IngestionRequest) (*IngestionResult, error) {
 		}
 
 	case string(FormatCSV), string(FormatExcel), string(FormatPDF), "":
-		parsed, err := parseCSVRows(req.Content, req.Delimiter, req.PresetName, db, req.Locale, req.ColumnMapping)
+		parsed, err := parseCSVRows(req.Content, req.Delimiter, req.PresetName, req.BaseAccount, db, req.Locale, req.ColumnMapping)
 		if err != nil {
 			return nil, err
 		}
@@ -496,7 +497,7 @@ func detectCSVDelimiter(content, requested string) rune {
 	return best
 }
 
-func parseCSVRows(content, delimiter, presetName string, db *gorm.DB, locale string, mapping *IngestionColumnMapping) ([]import_rule.CandidateTransaction, error) {
+func parseCSVRows(content, delimiter, presetName, baseAccount string, db *gorm.DB, locale string, mapping *IngestionColumnMapping) ([]import_rule.CandidateTransaction, error) {
 	reader := csv.NewReader(strings.NewReader(content))
 	reader.FieldsPerRecord = -1
 	reader.Comma = detectCSVDelimiter(content, delimiter)
@@ -598,12 +599,12 @@ func parseCSVRows(content, delimiter, presetName string, db *gorm.DB, locale str
 		if dateIdx >= 0 && dateIdx < len(row) {
 			dateRaw = strings.TrimSpace(row[dateIdx])
 		}
-		dateStr, ok := normalizeDateString(dateRaw)
+		dateStr, ok := normalizeDateString(dateRaw, locale)
 		if !ok && fallbackDateIdx >= 0 && fallbackDateIdx < len(row) {
 			// Some statements annotate the transaction date with a timestamp while
 			// keeping the plain value date in a separate column.
 			dateRaw = strings.TrimSpace(row[fallbackDateIdx])
-			dateStr, ok = normalizeDateString(dateRaw)
+			dateStr, ok = normalizeDateString(dateRaw, locale)
 		}
 		if !ok || dateStr == "" {
 			// Skip rows that don't have a valid date in date column (e.g., summary rows, disclaimers)
@@ -695,6 +696,15 @@ func parseCSVRows(content, delimiter, presetName string, db *gorm.DB, locale str
 					}
 				}
 			}
+		}
+
+		// A credit-card statement uses the opposite sign convention from a bank
+		// account: charges are positive and payments negative. When the target
+		// is a liability and there is only one amount column, flip the derived
+		// direction instead of importing every charge as a payment.
+		if strings.HasPrefix(strings.TrimSpace(baseAccount), "Liabilities:") &&
+			signedAmountColumn && amountIdx >= 0 && debitIdx < 0 && creditIdx < 0 && drCrIdx < 0 && amt > 0 {
+			isDebit = !isDebit
 		}
 
 		if rowCurr == "" {
@@ -1050,6 +1060,11 @@ func parseLocaleAmount(raw string, locale string) (float64, bool) {
 	return parsed, true
 }
 
+func localeUsesMonthFirst(locale string) bool {
+	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-"))
+	return strings.HasPrefix(normalized, "en-us") || normalized == "en-ph" || strings.HasPrefix(normalized, "en-ph-")
+}
+
 func localeUsesCommaDecimal(locale string) bool {
 	normalized := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(locale), "_", "-"))
 	parts := strings.SplitN(normalized, "-", 2)
@@ -1102,25 +1117,46 @@ func isDigits(value string) bool {
 	return true
 }
 
-func normalizeDateString(raw string) (string, bool) {
+func normalizeDateString(raw string, locale string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", false
 	}
 
-	// Try parsing standard date formats
+	// US/Philippine statements write MM/DD/YYYY, most of the rest of the world
+	// writes DD/MM/YYYY. The parser previously always tried DD/MM first, which
+	// silently swapped day and month for every ambiguous US date.
+	dayFirst := []string{
+		"02/01/2006", "02-01-2006", "2/1/2006", "2-1-2006",
+		"02/01/06", "02-01-06", "2/1/06", "2-1-06",
+		"02/01/2006 15:04:05", "02-01-2006 15:04:05", "02/01/2006 15:04", "02-01-2006 15:04",
+		"02/01/06 15:04:05", "02-01-06 15:04:05", "02/01/06 15:04", "02-01-06 15:04",
+		"2/1/2006 15:04:05", "2/1/2006 15:04", "2/1/06 15:04",
+	}
+	monthFirst := []string{
+		"01/02/2006", "01-02-2006",
+		"01/02/06", "01-02-06",
+		"01/02/2006 15:04:05", "01-02-2006 15:04:05", "01/02/2006 15:04", "01-02-2006 15:04",
+		"01/02/06 15:04:05", "01-02-06 15:04",
+	}
+
 	formats := []string{
-		"2006-01-02", "02/01/2006", "01/02/2006", "02-01-2006", "01-02-2006",
-		"02-Jan-2006", "02 Jan 2006", "2006/01/02", "2/1/2006", "02/01/06", "02-01-06",
+		"2006-01-02",
+		"02-Jan-2006", "02 Jan 2006", "2006/01/02",
 		"02.01.2006", "2.1.2006", "02.01.06", "2.1.06",
-		"02-Jan-06", "02 Jan 06", "2/1/06", "2-1-06", "2-1-2006",
-		"2006-01-02 15:04:05", "02/01/2006 15:04:05", "02-01-2006 15:04:05",
-		"02.01.2006 15:04:05", "02.01.2006 15:04",
-		"2006-01-02 15:04", "02/01/2006 15:04", "02-01-2006 15:04",
-		"02-01-06 15:04", "02-01-06 15:04:05", "02/01/06 15:04", "02/01/06 15:04:05",
-		"2/1/2006 15:04", "2/1/2006 15:04:05", "2/1/06 15:04",
+		"02-Jan-06", "02 Jan 06",
+		"2006-01-02 15:04:05", "02.01.2006 15:04:05", "02.01.2006 15:04",
+		"2006-01-02 15:04",
 		"2006-01-02T15:04:05", "2006-01-02T15:04:05Z",
 	}
+	if localeUsesMonthFirst(locale) {
+		formats = append(formats, monthFirst...)
+		formats = append(formats, dayFirst...)
+	} else {
+		formats = append(formats, dayFirst...)
+		formats = append(formats, monthFirst...)
+	}
+
 	for _, f := range formats {
 		if t, err := time.Parse(f, raw); err == nil {
 			return t.Format("2006-01-02"), true
@@ -1152,9 +1188,9 @@ func normalizeDateString(raw string) (string, bool) {
 }
 
 func findBestDuplicateMatch(c import_rule.CandidateTransaction, existing []posting.Posting) (*posting.Posting, int, string) {
-	cTime, err := time.Parse("2006-01-02", c.Date)
+	cTime, err := time.ParseInLocation("2006-01-02", c.Date, config.TimeZone())
 	if err != nil {
-		cTime = time.Now()
+		cTime = utils.Now()
 	}
 
 	var bestMatch *posting.Posting
@@ -1177,6 +1213,11 @@ func findBestDuplicateMatch(c import_rule.CandidateTransaction, existing []posti
 			continue
 		}
 
+		// A refund must never be mistaken for the original charge.
+		if !p.Amount.IsZero() && p.Amount.IsNegative() != c.IsDebit {
+			continue
+		}
+
 		// 1. Amount match
 		pAmt := math.Abs(p.Amount.InexactFloat64())
 
@@ -1190,8 +1231,8 @@ func findBestDuplicateMatch(c import_rule.CandidateTransaction, existing []posti
 			continue // Non-matching amounts are unlikely duplicates
 		}
 
-		// 2. Date proximity
-		daysDiff := math.Abs(p.Date.Sub(cTime).Hours() / 24.0)
+		// 2. Date proximity, measured in calendar days in the configured zone.
+		daysDiff := float64(absInt((calendarDayOrdinal(p.Date) - calendarDayOrdinal(cTime))))
 		if daysDiff == 0 {
 			score += 30
 			reasons = append(reasons, "same day")
@@ -1216,6 +1257,18 @@ func findBestDuplicateMatch(c import_rule.CandidateTransaction, existing []posti
 	}
 
 	return bestMatch, highestScore, bestReason
+}
+
+func calendarDayOrdinal(date time.Time) int {
+	year, month, day := date.Date()
+	return int(time.Date(year, month, day, 0, 0, 0, 0, time.UTC).Unix() / 86400)
+}
+
+func absInt(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func normalizeDuplicatePayee(payee string) string {

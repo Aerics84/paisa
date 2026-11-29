@@ -87,18 +87,22 @@ func (r *Result) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
+	// Yahoo occasionally returns a slightly shorter close array than the
+	// timestamp array. Use the common prefix instead of failing the whole
+	// commodity.
+	length := len(raw.Timestamp)
 	for _, quote := range raw.Indicators.Quote {
-		if len(quote.Close) != len(raw.Timestamp) {
-			return fmt.Errorf("mismatched timestamps (%d) and closes (%d)", len(raw.Timestamp), len(quote.Close))
+		if len(quote.Close) < length {
+			length = len(quote.Close)
 		}
 	}
 
 	*r = Result{
 		Meta:       raw.Meta,
-		Timestamp:  make([]int64, 0, len(raw.Timestamp)),
+		Timestamp:  make([]int64, 0, length),
 		Indicators: Indicators{Quote: make([]Quote, len(raw.Indicators.Quote))},
 	}
-	for i, timestamp := range raw.Timestamp {
+	for i, timestamp := range raw.Timestamp[:length] {
 		missing := false
 		for _, quote := range raw.Indicators.Quote {
 			if quote.Close[i] == nil {
@@ -230,7 +234,8 @@ func getYahooHistory(ticker, commodityName string, since *time.Time) ([]*price.P
 			break
 		}
 
-		date := time.Unix(timestamp, 0)
+		tradingDay := time.Unix(timestamp, 0).In(config.TimeZone())
+		date := time.Date(tradingDay.Year(), tradingDay.Month(), tradingDay.Day(), 0, 0, 0, 0, config.TimeZone())
 		value := result.Indicators.Quote[0].Close[i] * scale
 		if math.IsNaN(value) || value == 0 {
 			continue
@@ -494,8 +499,8 @@ func (p *YahooPriceProvider) AutoCompleteFields() []price.AutoCompleteField {
 	}
 }
 
-func (p *YahooPriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
-	return []price.AutoCompleteItem{}
+func (p *YahooPriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
+	return []price.AutoCompleteItem{}, nil
 }
 
 func (p *YahooPriceProvider) ClearCache(db *gorm.DB) {

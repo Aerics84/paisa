@@ -64,3 +64,20 @@ func TestFIFOConsumesLotsInOrder(t *testing.T) {
 	assert.True(t, remaining[0].Quantity.Equal(decimal.NewFromInt(5)))
 	assert.True(t, remaining[0].Amount.Equal(decimal.NewFromInt(55)))
 }
+
+func TestFIFOKeepsCommoditiesSeparate(t *testing.T) {
+	ps := []posting.Posting{
+		{Commodity: "AAPL", Quantity: decimal.NewFromInt(10), Amount: decimal.NewFromInt(1000), Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{Commodity: "MSFT", Quantity: decimal.NewFromInt(10), Amount: decimal.NewFromInt(2000), Date: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+		{Commodity: "MSFT", Quantity: decimal.NewFromInt(-5), Amount: decimal.NewFromInt(-1000), Date: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)},
+	}
+
+	remaining := FIFO(ps)
+	byCommodity := map[string]decimal.Decimal{}
+	for _, p := range remaining {
+		byCommodity[p.Commodity] = byCommodity[p.Commodity].Add(p.Quantity)
+	}
+
+	assert.True(t, byCommodity["AAPL"].Equal(decimal.NewFromInt(10)), "AAPL lot must stay untouched, got %s", byCommodity["AAPL"])
+	assert.True(t, byCommodity["MSFT"].Equal(decimal.NewFromInt(5)), "MSFT sale must consume the MSFT lot, got %s", byCommodity["MSFT"])
+}

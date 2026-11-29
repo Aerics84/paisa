@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"os"
 
@@ -11,7 +13,6 @@ import (
 	"github.com/ananthakumaran/paisa/internal/service"
 	"github.com/ananthakumaran/paisa/internal/utils"
 	"github.com/bmatcuk/doublestar/v4"
-	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -31,7 +32,12 @@ func GetSheets(deps Deps) SheetFilesResponse {
 
 	files := []SheetFile{}
 	for _, path := range paths {
-		files = append(files, *readSheetFileWithVersions(dir, path))
+		file, err := readSheetFileWithVersions(dir, path)
+		if err != nil {
+			log.Warnf("Skipping unreadable sheet file %s: %v", path, err)
+			continue
+		}
+		files = append(files, *file)
 	}
 
 	postings := query.Init(db).All()
@@ -40,16 +46,33 @@ func GetSheets(deps Deps) SheetFilesResponse {
 	return SheetFilesResponse{Files: files, Postings: nonNilSlice(postings)}
 }
 
+func validateSheetFileName(name string) error {
+	if !strings.EqualFold(filepath.Ext(name), EXTENSION) {
+		return fmt.Errorf("sheet file name must end with %s", EXTENSION)
+	}
+	return nil
+}
+
 func GetSheet(file SheetFile, store *config.Store) SheetFileResponse {
+	if err := validateSheetFileName(file.Name); err != nil {
+		return SheetFileResponse{Message: err.Error()}
+	}
 	dir := store.SheetDir()
 	filePath, err := utils.BuildSubPath(dir, file.Name)
 	if err != nil {
 		return SheetFileResponse{Message: "Invalid file name"}
 	}
-	return SheetFileResponse{File: readSheetFile(dir, filePath)}
+	content, err := readSheetFile(dir, filePath)
+	if err != nil {
+		return SheetFileResponse{Message: "Failed to read file: " + err.Error()}
+	}
+	return SheetFileResponse{File: content}
 }
 
 func DeleteSheetBackups(file SheetFile, store *config.Store) SheetFileResponse {
+	if err := validateSheetFileName(file.Name); err != nil {
+		return SheetFileResponse{Message: err.Error()}
+	}
 	dir := store.SheetDir()
 	filePath, err := utils.BuildSubPath(dir, file.Name)
 	if err != nil {
@@ -59,17 +82,23 @@ func DeleteSheetBackups(file SheetFile, store *config.Store) SheetFileResponse {
 	if !store.Get().Readonly {
 		versions := utils.Glob(filePath, ".backup.*")
 		for _, version := range versions {
-			err := os.Remove(version)
-			if err != nil {
-				log.Fatal(err)
+			if err := os.Remove(version); err != nil {
+				log.Warnf("Failed to remove sheet backup %s: %v", version, err)
 			}
 		}
 	}
 
-	return SheetFileResponse{File: readSheetFileWithVersions(dir, filePath)}
+	content, err := readSheetFileWithVersions(dir, filePath)
+	if err != nil {
+		return SheetFileResponse{Message: "Failed to read file: " + err.Error()}
+	}
+	return SheetFileResponse{File: content}
 }
 
 func SaveSheetFile(deps Deps, file SheetFile) SheetSaveResponse {
+	if err := validateSheetFileName(file.Name); err != nil {
+		return SheetSaveResponse{Saved: false, Message: err.Error()}
+	}
 	dir := deps.Config.SheetDir()
 
 	filePath, err := utils.BuildSubPath(dir, file.Name)
@@ -121,49 +150,57 @@ func SaveSheetFile(deps Deps, file SheetFile) SheetSaveResponse {
 
 	pruneOldBackups(filePath, now)
 
-	return SheetSaveResponse{Saved: true, File: readSheetFileWithVersions(dir, filePath)}
+	content, readErr := readSheetFileWithVersions(dir, filePath)
+	if readErr != nil {
+		return SheetSaveResponse{Saved: true, Message: readErr.Error()}
+	}
+	return SheetSaveResponse{Saved: true, File: content}
 }
 
-func readSheetFile(dir string, path string) *SheetFile {
+func readSheetFile(dir string, path string) (*SheetFile, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	name, err := filepath.Rel(dir, path)
+	if err != nil {
+		return nil, err
+	}
 
 	return &SheetFile{
 		Name:     name,
 		Content:  string(content),
 		Versions: []string{},
-	}
+	}, nil
 }
 
-func readSheetFileWithVersions(dir string, path string) *SheetFile {
+func readSheetFileWithVersions(dir string, path string) (*SheetFile, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	versions := utils.Glob(path, ".backup.*")
-	versionPaths := lo.Map(versions, func(path string, _ int) string {
-		name, err := filepath.Rel(dir, path)
+	versionPaths := make([]string, 0, len(versions))
+	for _, version := range versions {
+		name, err := filepath.Rel(dir, version)
 		if err != nil {
-			log.Fatal(err)
+			log.Warnf("Skipping sheet backup outside the sheet directory: %s", version)
+			continue
 		}
-
-		return name
-	})
+		versionPaths = append(versionPaths, name)
+	}
 	sort.Sort(sort.Reverse(sort.StringSlice(versionPaths)))
 
 	name, err := filepath.Rel(dir, path)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	return &SheetFile{
 		Name:     name,
 		Content:  string(content),
 		Versions: versionPaths,
-	}
+	}, nil
 }

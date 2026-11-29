@@ -52,11 +52,11 @@ func (p *EuPriceProvider) AutoCompleteFields() []price.AutoCompleteField {
 	}
 }
 
-func (p *EuPriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
+func (p *EuPriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
 	return []price.AutoCompleteItem{
 		{Label: "Gold 999", ID: "gold-999"},
 		{Label: "Silver 999", ID: "silver-999"},
-	}
+	}, nil
 }
 
 func (p *EuPriceProvider) ClearCache(db *gorm.DB) {

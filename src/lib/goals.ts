@@ -358,8 +358,17 @@ export function renderProgress(
   element: Element,
   { targetSavings }: { targetSavings: number }
 ) {
-  const start = first(points).date,
-    end = (last(predictions) || last(points)).date;
+  if (points.length === 0 && predictions.length === 0) {
+    d3.select(element).selectAll("*").remove();
+    return () => {};
+  }
+
+  const start = first(points)?.date ?? first(predictions)?.date;
+  const end = (last(predictions) || last(points))?.date ?? start;
+  if (!start || !end) {
+    d3.select(element).selectAll("*").remove();
+    return () => {};
+  }
   const positions = _.map(points.concat(predictions), (p) => p.value);
 
   const svg = d3.select(element),

@@ -29,25 +29,27 @@ func (p *PriceProvider) AutoCompleteFields() []price.AutoCompleteField {
 	}
 }
 
-func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) []price.AutoCompleteItem {
+func (p *PriceProvider) AutoComplete(db *gorm.DB, field string, filter map[string]string) ([]price.AutoCompleteItem, error) {
 	count := scheme.Count(db)
 	if count == 0 {
 		schemes, err := GetSchemes()
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
-		scheme.UpsertAll(db, schemes)
+		if err := scheme.UpsertAll(db, schemes); err != nil {
+			return nil, err
+		}
 	} else {
 		log.Info("Using cached results")
 	}
 
 	switch field {
 	case "amc":
-		return scheme.GetAMCCompletions(db)
+		return scheme.GetAMCCompletions(db), nil
 	case "scheme":
-		return scheme.GetNAVNameCompletions(db, filter["amc"])
+		return scheme.GetNAVNameCompletions(db, filter["amc"]), nil
 	}
-	return []price.AutoCompleteItem{}
+	return []price.AutoCompleteItem{}, nil
 }
 
 func (p *PriceProvider) ClearCache(db *gorm.DB) {

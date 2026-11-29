@@ -7,6 +7,7 @@
   } from "$lib/utils";
   import { rebalance } from "$lib/api/assets";
   import { t } from "$lib/i18n";
+  import { onDestroy } from "svelte";
 
   let {
     targets = [],
@@ -29,35 +30,63 @@
     }
   });
 
+  let requestId = 0;
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+
   async function updatePlan() {
+    const id = ++requestId;
     loading = true;
     try {
       const res = await rebalance({
         cash: Number(cashAmount) || 0,
         mode
       });
-      plan = res;
+      if (id === requestId) {
+        plan = res;
+      }
     } catch (e) {
       console.error("Failed to calculate rebalance:", e);
     } finally {
-      loading = false;
+      if (id === requestId) {
+        loading = false;
+      }
     }
   }
 
+  function schedulePlan() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+    }
+    debounceTimer = setTimeout(() => {
+      debounceTimer = undefined;
+      void updatePlan();
+    }, 200);
+  }
+
+  onDestroy(() => {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+    }
+  });
+
   function handleModeChange(newMode: "cash_injection" | "full_rebalance") {
     mode = newMode;
-    updatePlan();
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+    void updatePlan();
   }
 
   function handleCashInput(e: Event) {
     const val = Number((e.target as HTMLInputElement).value);
     cashAmount = isNaN(val) || val < 0 ? 0 : val;
-    updatePlan();
+    schedulePlan();
   }
 
   function addCash(amount: number) {
     cashAmount = (Number(cashAmount) || 0) + amount;
-    updatePlan();
+    schedulePlan();
   }
 
   $effect(() => {

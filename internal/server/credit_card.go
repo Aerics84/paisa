@@ -90,7 +90,7 @@ func buildCreditCard(db *gorm.DB, creditCardConfig config.CreditCard, ps []posti
 
 	expirationDate, err := time.ParseInLocation("2006-01-02", creditCardConfig.ExpirationDate, store.TimeZone())
 	if err != nil {
-		log.Fatal(err)
+		log.Errorf("invalid credit card expiration date %q: %v", creditCardConfig.ExpirationDate, err)
 	}
 
 	ys := make(map[string]map[string]decimal.Decimal)
@@ -122,18 +122,28 @@ func computeBills(db *gorm.DB, creditCardConfig config.CreditCard, ps []posting.
 	for _, month := range utils.SortedKeys(grouped) {
 		statementEndDate, err := time.ParseInLocation("2006-01", month, store.TimeZone())
 		if err != nil {
-			log.Fatal(err)
+			log.Errorf("invalid billing month %q: %v", month, err)
+			continue
 		}
 
-		statementEndDate = statementEndDate.AddDate(0, 0, creditCardConfig.StatementEndDay-1)
+		lastDay := time.Date(statementEndDate.Year(), statementEndDate.Month()+1, 0, 0, 0, 0, 0, statementEndDate.Location()).Day()
+		statementEndDay := creditCardConfig.StatementEndDay
+		if statementEndDay > lastDay {
+			statementEndDay = lastDay
+		}
+		statementEndDate = time.Date(statementEndDate.Year(), statementEndDate.Month(), statementEndDay, 0, 0, 0, 0, statementEndDate.Location())
 		statementStartDate := statementEndDate.AddDate(0, -1, 1)
 
-		var dueDate time.Time
-		if creditCardConfig.StatementEndDay < creditCardConfig.DueDay {
-			dueDate = utils.BeginningOfMonth(statementEndDate).AddDate(0, 0, creditCardConfig.DueDay-1)
-		} else {
-			dueDate = utils.BeginningOfMonth(statementEndDate).AddDate(0, 1, creditCardConfig.DueDay-1)
+		dueBase := utils.BeginningOfMonth(statementEndDate)
+		if creditCardConfig.StatementEndDay >= creditCardConfig.DueDay {
+			dueBase = dueBase.AddDate(0, 1, 0)
 		}
+		dueLastDay := time.Date(dueBase.Year(), dueBase.Month()+1, 0, 0, 0, 0, 0, dueBase.Location()).Day()
+		dueDay := creditCardConfig.DueDay
+		if dueDay > dueLastDay {
+			dueDay = dueLastDay
+		}
+		dueDate := time.Date(dueBase.Year(), dueBase.Month(), dueDay, 0, 0, 0, 0, dueBase.Location())
 
 		bill := CreditCardBill{
 			StatementStartDate: statementStartDate,

@@ -47,7 +47,8 @@ func all(custom []config.ImportTemplate, builtins fs.FS) []Template {
 		if errors.Is(err, fs.ErrNotExist) {
 			return templates
 		}
-		log.Fatal(err)
+		log.Error(err)
+		return templates
 	}
 
 	for _, f := range dirEntries {
@@ -58,7 +59,8 @@ func all(custom []config.ImportTemplate, builtins fs.FS) []Template {
 
 		content, err := fs.ReadFile(builtins, path.Join("templates", name))
 		if err != nil {
-			log.Fatal(err)
+			log.Error(err)
+			continue
 		}
 
 		name = strings.TrimSuffix(name, path.Ext(name))

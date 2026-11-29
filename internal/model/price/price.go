@@ -30,6 +30,13 @@ func (p Price) Less(o btree.Item) bool {
 	return p.Date.Before(o.(Price).Date)
 }
 
+// LockWrites serializes a caller-owned price transaction with provider upserts.
+// The returned function releases the lock.
+func LockWrites() func() {
+	upsertMu.Lock()
+	return upsertMu.Unlock
+}
+
 func DeleteAll(db *gorm.DB) error {
 	err := db.Exec("DELETE FROM prices").Error
 	if err != nil {
@@ -38,10 +45,21 @@ func DeleteAll(db *gorm.DB) error {
 	return nil
 }
 
+// identityFilter scopes rows to one commodity. The ID (provider code) is the
+// stable identity; the name fallback only exists for rows written before IDs
+// were populated.
+func identityFilter(commodityType config.CommodityType, commodityName, commodityID string) (string, []any) {
+	if commodityID == "" {
+		return "commodity_type = ? and commodity_name = ?", []any{commodityType, commodityName}
+	}
+	return "commodity_type = ? and commodity_id = ?", []any{commodityType, commodityID}
+}
+
 // LatestDate returns the most recent stored price date for a commodity.
 func LatestDate(db *gorm.DB, commodityType config.CommodityType, commodityName, commodityID string) (time.Time, bool, error) {
 	var latest Price
-	err := db.Where("commodity_type = ? and (commodity_id = ? or commodity_name = ?)", commodityType, commodityID, commodityName).
+	query, args := identityFilter(commodityType, commodityName, commodityID)
+	err := db.Where(query, args...).
 		Order("date desc").
 		Limit(1).
 		Find(&latest).Error
@@ -52,6 +70,22 @@ func LatestDate(db *gorm.DB, commodityType config.CommodityType, commodityName, 
 		return time.Time{}, false, nil
 	}
 	return latest.Date, true, nil
+}
+
+// DateRange returns the stored min/max date for a commodity.
+func DateRange(db *gorm.DB, commodityType config.CommodityType, commodityName, commodityID string) (time.Time, time.Time, bool, error) {
+	query, args := identityFilter(commodityType, commodityName, commodityID)
+	var first, last Price
+	if err := db.Where(query, args...).Order("date asc").Limit(1).Find(&first).Error; err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	if first.ID == 0 {
+		return time.Time{}, time.Time{}, false, nil
+	}
+	if err := db.Where(query, args...).Order("date desc").Limit(1).Find(&last).Error; err != nil {
+		return time.Time{}, time.Time{}, false, err
+	}
+	return first.Date, last.Date, true, nil
 }
 
 // UpsertMerged persists a validated price series for one commodity. When
@@ -74,8 +108,8 @@ func UpsertMerged(db *gorm.DB, commodityType config.CommodityType, commodityName
 
 	if !replaceAll {
 		var existing []Price
-		err := db.Where("commodity_type = ? and (commodity_id = ? or commodity_name = ?)", commodityType, commodityID, commodityName).
-			Find(&existing).Error
+		query, args := identityFilter(commodityType, commodityName, commodityID)
+		err := db.Where(query, args...).Find(&existing).Error
 		if err != nil {
 			return err
 		}
@@ -109,8 +143,8 @@ func UpsertMerged(db *gorm.DB, commodityType config.CommodityType, commodityName
 	})
 
 	return db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Delete(&Price{}, "commodity_type = ? and (commodity_id = ? or commodity_name = ?)", commodityType, commodityID, commodityName).Error
-		if err != nil {
+		query, args := identityFilter(commodityType, commodityName, commodityID)
+		if err := tx.Where(query, args...).Delete(&Price{}).Error; err != nil {
 			return err
 		}
 
@@ -122,6 +156,19 @@ func UpsertAllByTypeNameAndID(db *gorm.DB, commodityType config.CommodityType, c
 	return UpsertMerged(db, commodityType, commodityName, commodityID, prices, true)
 }
 
+// ReplaceAllByType replaces every price of a commodity type inside an already
+// open transaction. It does not take the writer lock; callers that need it use
+// UpsertAllByType.
+func ReplaceAllByType(tx *gorm.DB, commodityType config.CommodityType, prices []Price) error {
+	if err := tx.Delete(&Price{}, "commodity_type = ?", commodityType).Error; err != nil {
+		return err
+	}
+	if len(prices) == 0 {
+		return nil
+	}
+	return tx.CreateInBatches(&prices, 500).Error
+}
+
 // UpsertAllByType replaces every price of a commodity type. It is a full
 // replacement even for an empty set: journal prices (config.Unknown) are the
 // source of truth, so a journal without prices must clear the old rows.
@@ -130,15 +177,6 @@ func UpsertAllByType(db *gorm.DB, commodityType config.CommodityType, prices []P
 	defer upsertMu.Unlock()
 
 	return db.Transaction(func(tx *gorm.DB) error {
-		err := tx.Delete(&Price{}, "commodity_type = ?", commodityType).Error
-		if err != nil {
-			return err
-		}
-
-		if len(prices) == 0 {
-			return nil
-		}
-
-		return tx.CreateInBatches(&prices, 500).Error
+		return ReplaceAllByType(tx, commodityType, prices)
 	})
 }

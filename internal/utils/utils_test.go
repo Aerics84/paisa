@@ -121,3 +121,20 @@ func TestBuildSubPath(t *testing.T) {
 	path, err = BuildSubPath(baseDirectory, "./../test.ledger")
 	assert.Error(t, err)
 }
+
+func TestParseFYAcceptsHyphenatedLabel(t *testing.T) {
+	start, end := ParseFY("2023-24")
+	assert.Equal(t, 2023, start.Year())
+	assert.False(t, end.IsZero())
+	assert.True(t, end.After(start))
+}
+
+func TestBuildSubPathAllowsDotsInsideNames(t *testing.T) {
+	base := t.TempDir()
+	path, err := BuildSubPath(base, "notes..2026.ledger")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(base, "notes..2026.ledger"), path)
+
+	_, err = BuildSubPath(base, "../outside.ledger")
+	assert.Error(t, err)
+}

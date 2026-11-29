@@ -530,6 +530,20 @@ function unicodeMinus(value: string) {
   return value.replace(/^-/, "\u2212");
 }
 
+// Building an Intl.NumberFormat is expensive and the same locale/option
+// combinations are used for every table cell, axis tick and tooltip.
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function numberFormatter(locale: string, options: Intl.NumberFormatOptions) {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = numberFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options);
+    numberFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function formatCurrency(value: number, precision: number = null, locale: string = null) {
   const config = getUserConfig();
   value = normalize(value);
@@ -539,10 +553,10 @@ export function formatCurrency(value: number, precision: number = null, locale: 
   }
 
   return unicodeMinus(
-    value.toLocaleString(locale ?? formattingLocale(config), {
+    numberFormatter(locale ?? formattingLocale(config), {
       minimumFractionDigits: precision,
       maximumFractionDigits: precision
-    })
+    }).format(value)
   );
 }
 
@@ -573,7 +587,7 @@ export function formatCurrencyCrudeWithPrecision(
     options.minimumFractionDigits = precision;
   }
 
-  return unicodeMinus(value.toLocaleString(locale ?? formattingLocale(config), options));
+  return unicodeMinus(numberFormatter(locale ?? formattingLocale(config), options).format(value));
 }
 
 export function formatCurrencyWithSymbol(value: number, precision: number = null) {
@@ -590,12 +604,12 @@ export function formatCurrencyWithSymbol(value: number, precision: number = null
 
   try {
     return unicodeMinus(
-      value.toLocaleString(formattingLocale(config), {
+      numberFormatter(formattingLocale(config), {
         style: "currency",
         currency: config.default_currency,
         minimumFractionDigits: precision,
         maximumFractionDigits: precision
-      })
+      }).format(value)
     );
   } catch {
     return formatCurrency(value, precision);
@@ -624,7 +638,7 @@ export function formatCurrencyCrudeWithSymbol(value: number, precision: number =
   }
 
   try {
-    return unicodeMinus(value.toLocaleString(formattingLocale(config), options));
+    return unicodeMinus(numberFormatter(formattingLocale(config), options).format(value));
   } catch {
     return formatCurrencyCrudeWithPrecision(value, precision);
   }
@@ -906,7 +920,8 @@ export function transactionTotal(transaction: Transaction) {
 }
 
 export function formatTextAsHtml(text: string) {
-  return `<p>${_.trim(text).replaceAll("\n", "<br />")}</p>`;
+  const escaped = _.escape(_.trim(text));
+  return `<p>${escaped.replaceAll("\n", "<br />")}</p>`;
 }
 
 export function groupSumBy(postings: Posting[], groupBy: _.ValueIteratee<Posting>) {

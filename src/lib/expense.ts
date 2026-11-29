@@ -110,8 +110,22 @@ export function pieData(expenses: Posting[], scope: string = ROOT_EXPENSE_SCOPE)
 }
 
 export function byExpenseGroup(expenses: Posting[], scope: string = ROOT_EXPENSE_SCOPE) {
-  return _.chain(filterExpenseScope(expenses, scope))
-    .groupBy((expense) => expenseGroup(expense, scope))
+  const scoped = filterExpenseScope(expenses, scope);
+  const scopeDepth = scopeParts(scope).length;
+  // A posting booked directly on the drilled account is not a child, but it
+  // must stay in the total when the scope also has real children. A pure leaf
+  // scope still has no drilldown, so nothing is emitted there.
+  const hasDeeper = scoped.some((expense) => accountParts(expense).length > scopeDepth + 1);
+
+  return _.chain(scoped)
+    .groupBy((expense) => {
+      const group = expenseGroup(expense, scope);
+      if (group !== null) {
+        return group;
+      }
+      const parts = accountParts(expense);
+      return hasDeeper && parts.join(":") === scope ? parts[parts.length - 1] : null;
+    })
     .omitBy((_ps, category) => category === "null" || category === "undefined")
     .mapValues((ps, category) => {
       return {
