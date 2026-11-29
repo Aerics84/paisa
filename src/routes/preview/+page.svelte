@@ -20,7 +20,12 @@
   } from "$lib/monthly_review";
   import { networthComposition, networthDeltas, totalLiabilities } from "$lib/networth_summary";
   import { nearestIndex, tooltipAlign, tooltipPercent } from "$lib/chart_hover";
-  import { createFlowRenderController, flowSignature, flowState } from "$lib/preview_flow";
+  import {
+    createFlowRenderController,
+    flowCanvasHeight,
+    flowSignature,
+    flowState
+  } from "$lib/preview_flow";
   import { getDashboard } from "$lib/api/dashboard";
   import { getLiabilityBalance } from "$lib/api/liabilities";
   import { getNetworth } from "$lib/api/assets";
@@ -110,7 +115,7 @@
       if (!document.getElementById("d3-expense-flow")) {
         throw new Error("flow canvas missing");
       }
-      renderFlow(graph, { withCurrency: true });
+      renderFlow(graph, { withCurrency: true, height: flowChartHeight });
     },
     clear: () => d3.select("#d3-expense-flow").selectAll("*").remove()
   });
@@ -171,7 +176,9 @@
     const signature = flowSignature(review);
     const state = flowState(review.flow_graph);
     try {
-      flowRenderer.update(review.flow_graph, signature, state);
+      // d3.sankey rewrites link endpoints into node references. Work on a
+      // snapshot so the review state keeps the wire shape other readers expect.
+      flowRenderer.update($state.snapshot(review.flow_graph), signature, state);
     } catch (error) {
       console.error("Failed to render monthly flow", error);
     }
@@ -364,7 +371,7 @@
         !(activeMonthlyReview?.flow_graph?.links || []).some((link) => link.source === node.id)
     ).length
   );
-  let flowChartHeight = $derived(Math.max(440, Math.min(1100, flowTerminalCount * 30 + 120)));
+  let flowChartHeight = $derived(flowCanvasHeight(flowTerminalCount));
 
   $effect(() => {
     const selectedMonth = monthKey;
@@ -391,6 +398,19 @@
         "empty"
       );
     }
+  });
+
+  let lastFlowHeight = 0;
+  $effect(() => {
+    const height = flowChartHeight;
+    untrack(() => {
+      if (!activeMonthlyReview || sankeyEmpty || lastFlowHeight === height) {
+        return;
+      }
+      lastFlowHeight = height;
+      flowRenderer.reset();
+      renderMonthlyFlow(activeMonthlyReview);
+    });
   });
 
   let surplusInsightItem: InsightItem = $derived(

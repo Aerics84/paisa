@@ -1,5 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { createFlowRenderController, flowSignature, flowState } from "./preview_flow";
+﻿import { describe, expect, test } from "bun:test";
+import {
+  createFlowRenderController,
+  flowCanvasHeight,
+  flowSignature,
+  flowState
+} from "./preview_flow";
 import type { Graph } from "./utils";
 
 const empty: Graph = { nodes: [], links: [] };
@@ -106,5 +111,14 @@ describe("preview flow render controller", () => {
     controller.reset();
     expect(controller.update(ready, "A", "ready")).toBe(true);
     expect(renders).toBe(2);
+  });
+});
+
+describe("flow canvas height", () => {
+  test("follows the terminal count with a floor and a cap", () => {
+    expect(flowCanvasHeight(0)).toBe(440);
+    expect(flowCanvasHeight(10)).toBe(440);
+    expect(flowCanvasHeight(20)).toBe(720);
+    expect(flowCanvasHeight(100)).toBe(1100);
   });
 });

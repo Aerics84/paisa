@@ -299,7 +299,10 @@ export function renderMonthlyFlow(
   return { renderer, legends };
 }
 
-export function renderFlow(graph: Graph, options: { withCurrency?: boolean } = {}) {
+export function renderFlow(
+  graph: Graph,
+  options: { withCurrency?: boolean; height?: number } = {}
+) {
   const formatValue = options.withCurrency ? formatCurrencyWithSymbol : formatCurrency;
   const formatCompactValue = options.withCurrency
     ? formatCurrencyCrudeWithSymbol
@@ -311,7 +314,7 @@ export function renderFlow(graph: Graph, options: { withCurrency?: boolean } = {
       Math.max(document.getElementById(id.substring(1)).parentElement.clientWidth, 1000) -
       margin.left -
       margin.right,
-    height = +svg.attr("height") - margin.top - margin.bottom;
+    height = (options.height ?? +svg.attr("height")) - margin.top - margin.bottom;
 
   willClearTippy.update((n) => n + 1);
   svg.selectAll("*").remove();

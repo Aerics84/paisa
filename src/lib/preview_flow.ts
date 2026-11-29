@@ -3,6 +3,14 @@ import type { MonthlyReviewResponse } from "./monthly_review";
 
 export type FlowState = "empty" | "ready";
 
+/**
+ * Height reserved for the flow canvas. It grows with the number of terminal
+ * nodes so labels do not collide, but stays within a readable range.
+ */
+export function flowCanvasHeight(terminalCount: number): number {
+  return Math.max(440, Math.min(1100, terminalCount * 30 + 120));
+}
+
 type NodeReference = number | { id: number };
 
 function nodeId(value: NodeReference): number {
