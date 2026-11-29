@@ -18,6 +18,7 @@
     trendSeries,
     type MonthlyReviewResponse
   } from "$lib/monthly_review";
+  import { networthComposition, networthDeltas, totalLiabilities } from "$lib/networth_summary";
   import { createFlowRenderController, flowSignature, flowState } from "$lib/preview_flow";
   import { getDashboard } from "$lib/api/dashboard";
   import { getLiabilityBalance } from "$lib/api/liabilities";
@@ -83,7 +84,7 @@
 
   type WidgetState = "ready" | "insufficient-data" | "not-configured";
 
-  const heroChartHeight = 112;
+  const heroChartHeight = 190;
 
   let cashFlows = $state<CashFlow[]>([]);
   let checkingBalances = $state<Record<string, AssetBreakdown>>({});
@@ -526,6 +527,50 @@
       : []
   );
 
+  let networthPoints = $derived(
+    networthTimeline.map((point) => ({ date: dayjs(point.date), value: networthValue(point) }))
+  );
+  let liabilitiesTotal = $derived(totalLiabilities(liabilityBreakdowns));
+  let networthSummary = $derived(
+    networthPoints.length >= 2
+      ? networthComposition({
+          networth: currentNetworthValue,
+          checking: checkingTotal,
+          liabilities: liabilitiesTotal
+        })
+      : null
+  );
+  let networthDeltaRows = $derived(
+    networthPoints.length >= 2 ? networthDeltas(networthPoints, now()) : []
+  );
+  let compositionRows = $derived(
+    (networthSummary?.slices ?? []).filter(
+      (slice) => slice.key !== "liabilities" || liabilitiesTotal > 0
+    )
+  );
+
+  function compositionLabel(key: "investments" | "checking" | "liabilities") {
+    switch (key) {
+      case "investments":
+        return $t("nav.investments");
+      case "checking":
+        return $t("dashboard.checking");
+      default:
+        return $t("dashboard.liabilities");
+    }
+  }
+
+  function deltaLabel(key: "month" | "year" | "twelveMonths") {
+    switch (key) {
+      case "month":
+        return $t("dashboard.thisMonth");
+      case "year":
+        return $t("dashboard.sinceJanuary");
+      default:
+        return $t("dashboard.lastTwelveMonths");
+    }
+  }
+
   let recentExpenseTotals = $derived(
     _.chain(cashFlows)
       .takeRight(3)
@@ -697,11 +742,66 @@
         >
           <div class="paisa-dashboard__hero-top">
             <div class="paisa-dashboard__hero-summary">
-              <div>
-                <div class="paisa-dashboard__label">{$t("dashboard.totalNetWorth")}</div>
-                <div class="paisa-dashboard__amount">
-                  {formatCurrencyWithSymbol(currentNetworthValue)}
+              <div class="paisa-hero-summary">
+                <div>
+                  <div class="paisa-dashboard__label">{$t("dashboard.totalNetWorth")}</div>
+                  <div class="paisa-dashboard__amount">
+                    {formatCurrencyWithSymbol(currentNetworthValue)}
+                  </div>
                 </div>
+
+                {#if networthSummary}
+                  <div class="paisa-hero-composition">
+                    <div class="paisa-hero-composition__head">
+                      <span>{$t("dashboard.composition")}</span>
+                      {#if latestNetworthPoint}
+                        <em
+                          >{$t("dashboard.pricesAsOf", {
+                            date: dayjs(latestNetworthPoint.date).format("MMM D, YYYY")
+                          })}</em
+                        >
+                      {/if}
+                    </div>
+                    <div class="paisa-hero-composition__bar">
+                      {#each networthSummary.slices.filter((slice) => slice.barShare > 0) as slice}
+                        <i
+                          class:is-checking={slice.key === "checking"}
+                          class:is-liabilities={slice.key === "liabilities"}
+                          style={`width: ${slice.barShare * 100}%`}
+                        ></i>
+                      {/each}
+                    </div>
+                    <div class="paisa-hero-composition__rows">
+                      {#each compositionRows as slice}
+                        <div class="paisa-hero-composition__row">
+                          <i class={"paisa-hero-composition__dot is-" + slice.key}></i>
+                          <span>{compositionLabel(slice.key)}</span>
+                          <b class:is-negative={slice.value < 0}
+                            >{formatCurrencyWithSymbol(slice.value)}</b
+                          >
+                          <em>{slice.share != null ? formatPercentage(slice.share, 1) : ""}</em>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+
+                  {#if networthDeltaRows.length}
+                    <div class="paisa-hero-deltas">
+                      {#each networthDeltaRows as delta}
+                        <div class="paisa-hero-delta">
+                          <span>{deltaLabel(delta.key)}</span>
+                          <b class:is-negative={delta.delta < 0}>
+                            {delta.delta < 0 ? "↓" : "↑"}
+                            {formatCurrencyWithSymbol(Math.abs(delta.delta))}
+                          </b>
+                          <em class:is-negative={delta.delta < 0}
+                            >{delta.percent != null ? formatPercentage(delta.percent, 1) : ""}</em
+                          >
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                {/if}
               </div>
             </div>
 

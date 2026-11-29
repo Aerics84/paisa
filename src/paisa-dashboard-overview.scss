@@ -137,7 +137,7 @@
   display: grid;
   grid-template-columns: minmax(20rem, 1fr) minmax(40rem, 2.2fr);
   gap: var(--dashboard-hero-gap);
-  align-items: start;
+  align-items: center;
   margin-bottom: var(--dashboard-hero-margin-bottom);
   min-height: var(--dashboard-hero-min-height);
 }
@@ -147,6 +147,147 @@
   padding: 0.35rem 0.75rem 0.35rem 0.2rem;
   display: flex;
   align-items: center;
+}
+
+.paisa-hero-summary {
+  display: grid;
+  gap: 1.2rem;
+  width: 100%;
+}
+
+.paisa-hero-composition {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.paisa-hero-composition__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+
+  span {
+    color: var(--dashboard-text-subtle);
+    font-size: 0.76rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  em {
+    font-style: normal;
+    color: var(--dashboard-text-muted);
+    font-size: 0.78rem;
+  }
+}
+
+.paisa-hero-composition__bar {
+  display: flex;
+  gap: 2px;
+  height: 0.62rem;
+  width: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--app-surface-strong);
+
+  i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, var(--app-accent), #2ab6bd);
+  }
+
+  i.is-checking {
+    background: #93a9c9;
+  }
+}
+
+.paisa-hero-composition__rows {
+  display: grid;
+  gap: 0.32rem;
+  margin-top: 0.3rem;
+}
+
+.paisa-hero-composition__row {
+  display: grid;
+  grid-template-columns: 0.55rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  color: var(--dashboard-text-muted);
+
+  b {
+    color: var(--dashboard-text-strong);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  b.is-negative {
+    color: var(--app-danger);
+  }
+
+  em {
+    font-style: normal;
+    color: var(--dashboard-text-subtle);
+    font-size: 0.8rem;
+    min-width: 3.1rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.paisa-hero-composition__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  display: block;
+  background: var(--app-accent);
+}
+
+.paisa-hero-composition__dot.is-checking {
+  background: #93a9c9;
+}
+
+.paisa-hero-composition__dot.is-liabilities {
+  background: var(--app-danger);
+}
+
+.paisa-hero-deltas {
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--app-border);
+  display: grid;
+  gap: 0.42rem;
+}
+
+.paisa-hero-delta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+  color: var(--dashboard-text-muted);
+
+  b {
+    color: var(--app-positive);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  b.is-negative {
+    color: var(--app-danger);
+  }
+
+  em {
+    font-style: normal;
+    color: var(--app-positive);
+    font-size: 0.8rem;
+    min-width: 3.6rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+  }
+
+  em.is-negative {
+    color: var(--app-danger);
+  }
 }
 
 .paisa-dashboard__section + .paisa-dashboard__section {
@@ -184,7 +325,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.45rem;
-  align-items: start;
+  align-items: center;
 }
 
 .paisa-spark-card {
