@@ -14,6 +14,7 @@
     monthlyReviewEndpoint,
     performanceRows,
     positionLabel,
+    positionName,
     shouldApplyMonthlyReview,
     surplusState,
     trendSeries,
@@ -1327,8 +1328,12 @@
                     <div class="paisa-review__performer-group">
                       <div class="paisa-zone__subtle">{$t("dashboard.best")}</div>
                       {#each reviewPerformance.best as performer}
+                        {@const name = positionName(performer.account)}
                         <div class="paisa-review__performer">
-                          <span>{positionLabel(performer.account)}</span>
+                          <span
+                            >{name.label}{#if name.displayName && name.displayName !== name.label}
+                              ({name.displayName}){/if}</span
+                          >
                           <strong
                             class:is-positive={performer.total_return_percent >= 0}
                             class:is-negative={performer.total_return_percent < 0}
@@ -1348,8 +1353,12 @@
                     <div class="paisa-review__performer-group">
                       <div class="paisa-zone__subtle">{$t("dashboard.weakest")}</div>
                       {#each reviewPerformance.weakest as performer}
+                        {@const name = positionName(performer.account)}
                         <div class="paisa-review__performer">
-                          <span>{positionLabel(performer.account)}</span>
+                          <span
+                            >{name.label}{#if name.displayName && name.displayName !== name.label}
+                              ({name.displayName}){/if}</span
+                          >
                           <strong
                             class:is-positive={performer.total_return_percent >= 0}
                             class:is-negative={performer.total_return_percent < 0}
