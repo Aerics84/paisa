@@ -178,6 +178,30 @@
   },
   "net_income_trend": [
     {
+      "month": "2021-07",
+      "value": 0,
+      "available": false,
+      "is_month_to_date": false
+    },
+    {
+      "month": "2021-08",
+      "value": 0,
+      "available": false,
+      "is_month_to_date": false
+    },
+    {
+      "month": "2021-09",
+      "value": 0,
+      "available": false,
+      "is_month_to_date": false
+    },
+    {
+      "month": "2021-10",
+      "value": 0,
+      "available": false,
+      "is_month_to_date": false
+    },
+    {
       "month": "2021-11",
       "value": 0,
       "available": false,
@@ -194,6 +218,60 @@
       "value": 121027.3,
       "available": true,
       "is_month_to_date": false
+    }
+  ],
+  "comparison_trend": [
+    {
+      "month": "2021-07",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2021-08",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2021-09",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2021-10",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2021-11",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2021-12",
+      "income": 0,
+      "expense": 0,
+      "groups": {},
+      "available": false
+    },
+    {
+      "month": "2022-01",
+      "income": 121027.3,
+      "expense": 20100,
+      "groups": {
+        "Charges": 100,
+        "Rent": 20000
+      },
+      "available": true
     }
   ],
   "investment_contributions": 88829.77189380238,
