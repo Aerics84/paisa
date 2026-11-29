@@ -15,6 +15,40 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
 }
 
+.paisa-recent-grid .box.has-background-white {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 0.85rem;
+  box-shadow: none;
+  padding: 0.75rem;
+}
+
+.paisa-recent-grid hr {
+  display: none;
+}
+
+.paisa-recent-grid
+  .is-flex.is-justify-content-space-between
+  + .is-flex.is-justify-content-space-between {
+  border-top: 1px solid var(--app-border);
+  padding-top: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.paisa-recent-grid .has-text-grey,
+.paisa-recent-grid .has-text-grey-light {
+  color: var(--dashboard-text-muted) !important;
+}
+
+.paisa-recent-grid .has-text-weight-bold {
+  font-variant-numeric: tabular-nums;
+  color: var(--dashboard-text-strong);
+}
+
+.paisa-recent-grid .icon.is-small {
+  margin-right: 0.2rem;
+}
+
 .paisa-dashboard__toolbar {
   display: flex;
   justify-content: flex-end;
