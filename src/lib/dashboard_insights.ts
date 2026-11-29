@@ -1,5 +1,6 @@
 import type { Dayjs } from "dayjs";
 import type { MonthlyComparison } from "./monthly_review";
+import { nextUnpaidSchedule } from "./transaction_sequence";
 import type { Budget, TransactionSequence } from "./utils";
 
 export type InsightRule =
@@ -208,19 +209,163 @@ function groupSpike(
   prior: MonthlyComparison[],
   current: MonthlyComparison
 ): InsightCandidate[] {
-  return [];
+  const candidates: InsightCandidate[] = [];
+
+  for (const [label, value] of Object.entries(current.groups)) {
+    if (value < 100) {
+      continue;
+    }
+
+    const history = prior.map((point) => point.groups[label] ?? 0).filter((amount) => amount > 0);
+    if (history.length < MIN_BASELINE_MONTHS) {
+      continue;
+    }
+
+    const baseline = mean(history);
+    const result = deviation(value, baseline, 0.25, 50);
+    if (!result || result.direction !== "up") {
+      continue;
+    }
+
+    candidates.push({
+      rule: "group-spike",
+      tone: result.score >= 3 ? "negative" : "warning",
+      score: result.score,
+      weight: value,
+      label,
+      amount: value,
+      baseline,
+      direction: "up"
+    });
+  }
+
+  return candidates;
 }
 
 function budgetOvershoot(input: InsightInput): InsightCandidate[] {
-  return [];
+  const accounts = input.budget?.accounts ?? [];
+  const withForecast = accounts.filter((account) => (account.forecast ?? 0) > 0);
+
+  const overspent = withForecast
+    .filter((account) => account.actual > account.forecast)
+    .map((account) => ({
+      label: account.account.split(":").at(-1) ?? account.account,
+      actual: account.actual,
+      forecast: account.forecast,
+      ratio: account.actual / account.forecast
+    }));
+
+  if (overspent.length === 0) {
+    const near = withForecast.filter((account) => account.actual / account.forecast >= 0.9);
+    if (near.length === 0) {
+      return [];
+    }
+
+    const closest = near.reduce((worst, account) =>
+      account.actual / account.forecast > worst.actual / worst.forecast ? account : worst
+    );
+    const ratio = closest.actual / closest.forecast;
+
+    return [
+      {
+        rule: "budget-overshoot",
+        tone: "warning",
+        score: ratio,
+        weight: 0,
+        label: closest.account.split(":").at(-1) ?? closest.account,
+        amount: closest.actual,
+        baseline: closest.forecast,
+        ratio,
+        count: near.length
+      }
+    ];
+  }
+
+  const worst = overspent.reduce((current, account) =>
+    account.ratio > current.ratio ? account : current
+  );
+
+  return [
+    {
+      rule: "budget-overshoot",
+      tone: worst.ratio >= 1.2 ? "negative" : "warning",
+      score: worst.ratio,
+      weight: overspent.reduce((sum, account) => sum + (account.actual - account.forecast), 0),
+      label: worst.label,
+      amount: worst.actual,
+      baseline: worst.forecast,
+      ratio: worst.ratio,
+      count: overspent.length
+    }
+  ];
 }
 
 function recurringOverdue(input: InsightInput): InsightCandidate[] {
-  return [];
+  if (!input.isCurrentMonth) {
+    return [];
+  }
+
+  const candidates: InsightCandidate[] = [];
+  for (const sequence of input.sequences) {
+    const schedule = nextUnpaidSchedule(sequence);
+    if (!schedule || !schedule.scheduled.isBefore(input.now, "day")) {
+      continue;
+    }
+
+    candidates.push({
+      rule: "recurring-overdue",
+      tone: "warning",
+      score: 1,
+      weight: schedule.amount ?? 0,
+      label: schedule.transaction?.postings?.[0]?.payee ?? sequence.key,
+      amount: schedule.amount,
+      direction: "up"
+    });
+  }
+
+  return candidates;
 }
 
 function networthJump(input: InsightInput): InsightCandidate[] {
-  return [];
+  if (!input.isCurrentMonth || input.networthPoints.length < 4) {
+    return [];
+  }
+
+  const monthly = new Map<string, { date: Dayjs; value: number }>();
+  for (const point of [...input.networthPoints].sort(
+    (a, b) => a.date.valueOf() - b.date.valueOf()
+  )) {
+    monthly.set(point.date.format("YYYY-MM"), point);
+  }
+
+  const anchors = [...monthly.values()];
+  if (anchors.length < 4) {
+    return [];
+  }
+
+  const deltas = anchors.slice(1).map((point, index) => point.value - anchors[index].value);
+  const past = deltas.slice(0, -1).map((delta) => Math.abs(delta));
+  if (past.length < MIN_BASELINE_MONTHS) {
+    return [];
+  }
+
+  const usual = mean(past);
+  const delta = deltas[deltas.length - 1];
+  if (usual === 0 || Math.abs(delta) < 2 * usual || Math.abs(delta) < 1000) {
+    return [];
+  }
+
+  return [
+    {
+      rule: "networth-jump",
+      tone: delta >= 0 ? "positive" : "negative",
+      score: Math.abs(delta) / (2 * usual),
+      weight: Math.abs(delta),
+      amount: delta,
+      baseline: usual,
+      direction: delta >= 0 ? "up" : "down"
+    }
+  ];
 }
 
 export function buildInsights(input: InsightInput): InsightCandidate[] {
