@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { findCommodityInfo } from "./commodity";
 import type { Graph } from "./utils";
 
 export type MonthlyActivityState = "ready" | "no_recorded_activity";
@@ -9,6 +10,19 @@ export interface MonthlyMetricPoint {
   value: number;
   available: boolean;
   is_month_to_date: boolean;
+}
+
+/**
+ * One month of the series the insight rules compare. Every month is cut off at
+ * the same day of month as the selected month, so a running month is never
+ * compared against complete months.
+ */
+export interface MonthlyComparison {
+  month: string;
+  income: number;
+  expense: number;
+  groups: Record<string, number>;
+  available: boolean;
 }
 
 export interface MonthlyPositionPerformance {
@@ -37,6 +51,7 @@ export interface MonthlyReviewResponse {
   has_expense_postings: boolean;
   flow_graph: Graph;
   net_income_trend: MonthlyMetricPoint[];
+  comparison_trend: MonthlyComparison[];
   investment_contributions: number;
   investment_market_movement: number;
   dividend_income: number;
@@ -91,6 +106,39 @@ export function trendSeries(review: MonthlyReviewResponse | null): TrendPoint[] 
     available: point.available,
     isMonthToDate: point.is_month_to_date
   }));
+}
+
+export interface DisplayedTrendPoint extends TrendPoint {
+  /**
+   * Value of the month immediately before this one in the full series. The
+   * server sends more months than the UI shows, so the oldest visible month
+   * still has a comparison.
+   */
+  baseline: number | null;
+}
+
+/**
+ * The last `count` trend points, each carrying its own baseline. Missing
+ * months stay null; a hidden month without data yields no baseline.
+ */
+export function displayedTrend(
+  review: MonthlyReviewResponse | null,
+  count = 3
+): DisplayedTrendPoint[] {
+  const series = trendSeries(review);
+  if (series.length === 0) {
+    return [];
+  }
+
+  const start = Math.max(0, series.length - count);
+
+  return series.slice(start).map((point, index) => {
+    const previous = series[start + index - 1];
+    return {
+      ...point,
+      baseline: previous && previous.available ? previous.value : null
+    };
+  });
 }
 
 export function hasRecordedActivity(review: MonthlyReviewResponse | null): boolean {
@@ -150,6 +198,16 @@ export function performanceRows(review: MonthlyReviewResponse | null): Performan
 export function positionLabel(account: string): string {
   const parts = account.split(":");
   return parts[parts.length - 1] || account;
+}
+
+/**
+ * The account leaf plus the commodity display name configured for it, if any.
+ * Accounts without a configured display name keep an empty string so callers
+ * never render an empty pair of brackets.
+ */
+export function positionName(account: string): { label: string; displayName: string } {
+  const label = positionLabel(account);
+  return { label, displayName: findCommodityInfo(label).displayName };
 }
 
 /**

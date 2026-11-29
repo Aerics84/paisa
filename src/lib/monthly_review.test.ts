@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  displayedTrend,
   formatMonthLabel,
   hasRecordedActivity,
   isCurrentMonthlyReview,
   monthlyReviewEndpoint,
   performanceRows,
+  positionName,
   shouldApplyMonthlyReview,
   surplusState,
   trendSeries,
@@ -28,6 +30,7 @@ function monthlyReview(overrides: Partial<MonthlyReviewResponse> = {}): MonthlyR
       { month: "2022-01", value: 1800, available: true, is_month_to_date: false },
       { month: "2022-02", value: 2000, available: true, is_month_to_date: false }
     ],
+    comparison_trend: [],
     investment_contributions: 300,
     investment_market_movement: 120,
     dividend_income: 20,
@@ -86,6 +89,55 @@ describe("monthly review trend", () => {
 
   test("returns an empty series when no review is loaded", () => {
     expect(trendSeries(null)).toEqual([]);
+  });
+
+  test("first displayed month compares against the hidden month before it", () => {
+    const review = monthlyReview({
+      net_income_trend: [
+        { month: "2022-01", value: 1200, available: true, is_month_to_date: false },
+        { month: "2022-02", value: 1500, available: true, is_month_to_date: false },
+        { month: "2022-03", value: 1800, available: true, is_month_to_date: false },
+        { month: "2022-04", value: 2100, available: true, is_month_to_date: false }
+      ]
+    });
+
+    const shown = displayedTrend(review);
+    expect(shown.map((point) => point.month)).toEqual(["2022-02", "2022-03", "2022-04"]);
+    expect(shown[0].baseline).toBe(1200);
+    expect(shown[1].baseline).toBe(1500);
+    expect(shown[2].baseline).toBe(1800);
+  });
+
+  test("baseline stays null when the hidden month has no data", () => {
+    const review = monthlyReview({
+      net_income_trend: [
+        { month: "2022-01", value: 0, available: false, is_month_to_date: false },
+        { month: "2022-02", value: 1500, available: true, is_month_to_date: false },
+        { month: "2022-03", value: 1800, available: true, is_month_to_date: false },
+        { month: "2022-04", value: 2100, available: true, is_month_to_date: false }
+      ]
+    });
+
+    expect(displayedTrend(review)[0].baseline).toBeNull();
+  });
+});
+
+describe("position names", () => {
+  test("appends the configured display name to the account leaf", () => {
+    const previous = (globalThis as any).USER_CONFIG;
+    (globalThis as any).USER_CONFIG = {
+      commodities: [{ name: "IE00BF0L3536", display_name: "AIB Group" }]
+    };
+
+    try {
+      expect(positionName("Assets:Equity:IE00BF0L3536")).toEqual({
+        label: "IE00BF0L3536",
+        displayName: "AIB Group"
+      });
+      expect(positionName("Assets:Equity:ETH")).toEqual({ label: "ETH", displayName: "" });
+    } finally {
+      (globalThis as any).USER_CONFIG = previous;
+    }
   });
 });
 
