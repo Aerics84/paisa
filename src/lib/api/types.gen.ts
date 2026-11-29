@@ -864,6 +864,18 @@ export interface MonthlyMetricPoint {
   is_month_to_date: boolean;
 }
 /**
+ * MonthlyComparison is one month of the series the insight rules compare.
+ * Every month is cut off at the same day of month as the selected month, so a
+ * running month is never compared against complete months.
+ */
+export interface MonthlyComparison {
+  month: string;
+  income: number;
+  expense: number;
+  groups: { [key: string]: number };
+  available: boolean;
+}
+/**
  * MonthlyReview is the period-specific counterpart to the live snapshot. It
  * never mixes live balances into the selected month.
  */
@@ -879,6 +891,7 @@ export interface MonthlyReview {
   has_expense_postings: boolean;
   flow_graph: Graph;
   net_income_trend: MonthlyMetricPoint[];
+  comparison_trend: MonthlyComparison[];
   investment_contributions: number;
   investment_market_movement: number;
   dividend_income: number;

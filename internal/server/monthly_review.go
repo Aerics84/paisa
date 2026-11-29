@@ -32,6 +32,17 @@ type MonthlyMetricPoint struct {
 	IsMonthToDate bool            `json:"is_month_to_date"`
 }
 
+// MonthlyComparison is one month of the series the insight rules compare.
+// Every month is cut off at the same day of month as the selected month, so a
+// running month is never compared against complete months.
+type MonthlyComparison struct {
+	Month     string                     `json:"month"`
+	Income    decimal.Decimal            `json:"income"`
+	Expense   decimal.Decimal            `json:"expense"`
+	Groups    map[string]decimal.Decimal `json:"groups"`
+	Available bool                       `json:"available"`
+}
+
 // MonthlyReview is the period-specific counterpart to the live snapshot. It
 // never mixes live balances into the selected month.
 type MonthlyReview struct {
@@ -46,6 +57,7 @@ type MonthlyReview struct {
 	HasExpensePostings       bool                         `json:"has_expense_postings"`
 	FlowGraph                Graph                        `json:"flow_graph"`
 	NetIncomeTrend           []MonthlyMetricPoint         `json:"net_income_trend"`
+	ComparisonTrend          []MonthlyComparison          `json:"comparison_trend"`
 	InvestmentContributions  decimal.Decimal              `json:"investment_contributions"`
 	InvestmentMarketMovement decimal.Decimal              `json:"investment_market_movement"`
 	DividendIncome           decimal.Decimal              `json:"dividend_income"`
@@ -119,9 +131,9 @@ func monthlyIncomeAvailable(postings []posting.Posting) bool {
 }
 
 func computeMonthlyIncomeTrend(db *gorm.DB, selectedStart time.Time, currentMonth time.Time, store *config.Store) []MonthlyMetricPoint {
-	points := make([]MonthlyMetricPoint, 0, 3)
+	points := make([]MonthlyMetricPoint, 0, 7)
 
-	for offset := 2; offset >= 0; offset-- {
+	for offset := 6; offset >= 0; offset-- {
 		start := selectedStart.AddDate(0, -offset, 0)
 		end := utils.EndOfMonth(start)
 		if start.Equal(currentMonth) {
@@ -145,6 +157,59 @@ func computeMonthlyIncomeTrend(db *gorm.DB, selectedStart time.Time, currentMont
 	}
 
 	return points
+}
+
+// computeMonthlyComparisonTrend returns the selected month plus the six before
+// it, each cut off at the same day of month so a running month is compared
+// against equally incomplete history.
+func computeMonthlyComparisonTrend(db *gorm.DB, selectedStart, currentMonth time.Time, complete bool, store *config.Store) []MonthlyComparison {
+	points := make([]MonthlyComparison, 0, 7)
+	dayLimit := utils.Now().Day()
+
+	for offset := 6; offset >= 0; offset-- {
+		start := selectedStart.AddDate(0, -offset, 0)
+		end := utils.EndOfMonth(start)
+		if !complete {
+			cutoff := time.Date(start.Year(), start.Month(), dayLimit, 23, 59, 59, 0, start.Location())
+			if cutoff.Before(end) {
+				end = cutoff
+			}
+		}
+
+		postings := query.Init(db).Where("substr(date, 1, 10) >= ? and substr(date, 1, 10) <= ?", start.Format("2006-01-02"), end.Format("2006-01-02")).All()
+		point := MonthlyComparison{
+			Month:     start.Format("2006-01"),
+			Income:    decimal.Zero,
+			Expense:   monthlyExpense(postings),
+			Groups:    monthlyExpenseGroups(postings),
+			Available: len(postings) > 0,
+		}
+
+		if monthlyIncomeAvailable(postings) {
+			grossSalary, grossOther, netTax := monthlyIncome(postings, store)
+			point.Income = grossSalary.Add(grossOther).Sub(netTax)
+		}
+
+		points = append(points, point)
+	}
+
+	return points
+}
+
+// monthlyExpenseGroups sums the first level below Expenses, excluding tax.
+func monthlyExpenseGroups(postings []posting.Posting) map[string]decimal.Decimal {
+	groups := make(map[string]decimal.Decimal)
+	for _, p := range postings {
+		if utils.FirstName(p.Account) != "Expenses" || utils.IsSameOrParent(p.Account, "Expenses:Tax") {
+			continue
+		}
+		parts := strings.Split(p.Account, ":")
+		if len(parts) < 2 {
+			continue
+		}
+		groups[parts[1]] = groups[parts[1]].Add(p.Amount)
+	}
+	return groups
 }
 
 type monthlyPositionCandidate struct {
@@ -488,6 +553,7 @@ func GetMonthlyReview(deps Deps, month time.Time) MonthlyReview {
 		PeriodComplete:    periodComplete,
 		FlowGraph:         emptyFlowGraph(),
 		NetIncomeTrend:    computeMonthlyIncomeTrend(db, periodStart, currentMonth, deps.Config),
+		ComparisonTrend:   computeMonthlyComparisonTrend(db, periodStart, currentMonth, periodComplete, deps.Config),
 		BestPerformers:    []MonthlyPositionPerformance{},
 		WeakestPerformers: []MonthlyPositionPerformance{},
 		PerformanceState:  MonthlyPerformanceNotAvailable,

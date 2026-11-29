@@ -128,16 +128,16 @@ func TestGetMonthlyReviewUsesSelectedCalendarMonth(t *testing.T) {
 	require.True(t, review.HasIncomePostings)
 	require.True(t, review.HasExpensePostings)
 
-	require.Len(t, review.NetIncomeTrend, 3)
-	require.Equal(t, "2021-12", review.NetIncomeTrend[0].Month)
-	require.False(t, review.NetIncomeTrend[0].Available)
-	require.Equal(t, "2022-01", review.NetIncomeTrend[1].Month)
-	require.True(t, review.NetIncomeTrend[1].Available)
-	requireDecimalEqual(t, "1000", review.NetIncomeTrend[1].Value)
-	require.Equal(t, "2022-02", review.NetIncomeTrend[2].Month)
-	require.True(t, review.NetIncomeTrend[2].Available)
-	requireDecimalEqual(t, "2000", review.NetIncomeTrend[2].Value)
-	require.False(t, review.NetIncomeTrend[2].IsMonthToDate)
+	require.Len(t, review.NetIncomeTrend, 7)
+	require.Equal(t, "2021-12", review.NetIncomeTrend[4].Month)
+	require.False(t, review.NetIncomeTrend[4].Available)
+	require.Equal(t, "2022-01", review.NetIncomeTrend[5].Month)
+	require.True(t, review.NetIncomeTrend[5].Available)
+	requireDecimalEqual(t, "1000", review.NetIncomeTrend[5].Value)
+	require.Equal(t, "2022-02", review.NetIncomeTrend[6].Month)
+	require.True(t, review.NetIncomeTrend[6].Available)
+	requireDecimalEqual(t, "2000", review.NetIncomeTrend[6].Value)
+	require.False(t, review.NetIncomeTrend[6].IsMonthToDate)
 }
 
 func TestGetMonthlyReviewSubtractsTaxExactlyOnce(t *testing.T) {
@@ -193,8 +193,8 @@ func TestGetMonthlyReviewMarksCurrentMonthInProgress(t *testing.T) {
 	requireDecimalEqual(t, "500", review.NetIncomeAfterTax) // future postings must not be counted
 	requireDecimalEqual(t, "100", review.NetExpense)
 	requireDecimalEqual(t, "400", review.Surplus)
-	require.True(t, review.NetIncomeTrend[2].IsMonthToDate)
-	requireDecimalEqual(t, "500", review.NetIncomeTrend[2].Value)
+	require.True(t, review.NetIncomeTrend[6].IsMonthToDate)
+	requireDecimalEqual(t, "500", review.NetIncomeTrend[6].Value)
 
 	january := GetMonthlyReview(testDeps(db), monthlyReviewTestDate("2022-01-01"))
 	require.True(t, january.PeriodComplete)
@@ -218,11 +218,11 @@ func TestGetMonthlyReviewShowsNoRecordedActivityWithoutClaimingCompleteness(t *t
 	require.Empty(t, review.WeakestPerformers)
 	require.False(t, review.HasIncomePostings)
 	require.False(t, review.HasExpensePostings)
-	require.Len(t, review.NetIncomeTrend, 3)
-	require.Equal(t, "2022-01", review.NetIncomeTrend[0].Month)
-	require.True(t, review.NetIncomeTrend[0].Available)
-	require.False(t, review.NetIncomeTrend[1].Available)
-	require.False(t, review.NetIncomeTrend[2].Available)
+	require.Len(t, review.NetIncomeTrend, 7)
+	require.Equal(t, "2022-01", review.NetIncomeTrend[4].Month)
+	require.True(t, review.NetIncomeTrend[4].Available)
+	require.False(t, review.NetIncomeTrend[5].Available)
+	require.False(t, review.NetIncomeTrend[6].Available)
 }
 
 func TestGetMonthlyReviewReturnsFlowGraphFromActualPostings(t *testing.T) {
@@ -524,7 +524,7 @@ func TestGetMonthlyReviewIncludesPostingsAcrossTimezoneOffsets(t *testing.T) {
 
 	require.Equal(t, "ready", review.ActivityState)
 	requireDecimalEqual(t, "1000", review.NetIncomeAfterTax, "a UTC-stored first-of-month posting must be included")
-	requireDecimalEqual(t, "1000", review.NetIncomeTrend[2].Value)
+	requireDecimalEqual(t, "1000", review.NetIncomeTrend[6].Value)
 }
 
 func TestMonthlyDashboardRouteRejectsInvalidMonth(t *testing.T) {
@@ -559,4 +559,32 @@ func TestMonthlyReviewExcludesInternalTransfersFromContributions(t *testing.T) {
 
 	review := GetMonthlyReview(testDeps(db), monthlyReviewTestDate("2026-06-01"))
 	requireDecimalEqual(t, "50", review.InvestmentContributions)
+}
+
+func TestMonthlyReviewComparisonTrendTruncatesRunningMonth(t *testing.T) {
+	setMonthlyReviewNow(t, "2022-02-10")
+	db := openMonthlyReviewTestDB(t)
+
+	addMonthlyReviewSalary(t, db, "jan-salary", "2022-01-02", "1000")
+	addMonthlyReviewExpense(t, db, "jan-food", "2022-01-03", "200")
+	addMonthlyReviewExpense(t, db, "jan-late", "2022-01-20", "500")
+	addMonthlyReviewSalary(t, db, "feb-salary", "2022-02-02", "500")
+	addMonthlyReviewExpense(t, db, "feb-food", "2022-02-03", "100")
+
+	review := GetMonthlyReview(testDeps(db), monthlyReviewTestDate("2022-02-01"))
+
+	require.Len(t, review.NetIncomeTrend, 7)
+	require.Len(t, review.ComparisonTrend, 7)
+	require.Equal(t, "2021-08", review.ComparisonTrend[0].Month)
+
+	january := review.ComparisonTrend[5]
+	require.Equal(t, "2022-01", january.Month)
+	require.True(t, january.Available)
+	requireDecimalEqual(t, "1000", january.Income)
+	requireDecimalEqual(t, "200", january.Expense) // the 20th is cut off
+	requireDecimalEqual(t, "200", january.Groups["Food"])
+
+	february := review.ComparisonTrend[6]
+	require.Equal(t, "2022-02", february.Month)
+	requireDecimalEqual(t, "500", february.Income)
 }
