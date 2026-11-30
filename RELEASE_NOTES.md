@@ -4,6 +4,13 @@ the GitHub release body. Keep the heading and bullets in sync with the matching
 CHANGELOG section.
 -->
 
+### 0.8.7.2 (2026-11-30)
+
+Follow-up to 0.8.7.1: existing installations without user accounts are no
+longer locked out by the new bootstrap guard. Only a fresh, auto-created
+configuration is restricted, and the error now names the available bootstrap
+options.
+
 ### 0.8.7.1 (2026-11-29)
 
 Correctness, hardening and performance release. See `CHANGELOG.md` for the

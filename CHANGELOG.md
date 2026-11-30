@@ -4,6 +4,17 @@ Releases from 0.8 onwards are fork releases. The 0.7.x sections below
 document the upstream releases this fork builds on; the short-lived
 0.7.5–0.7.6.1 fork bumps are folded into 0.8.
 
+### 0.8.7.2 (2026-11-30)
+
+Follow-up to 0.8.7.1.
+
+- Limit the unconfigured-installation API lockdown to a fresh, auto-created
+  configuration. Existing LAN/Docker installations that deliberately run
+  without user accounts keep their previous access instead of being locked out
+  after the upgrade.
+- Make the remaining bootstrap error explain the fix: run `paisa init`, open the
+  UI via localhost, or start with `PAISA_ALLOW_REMOTE_ONBOARDING=1`.
+
 ### 0.8.7.1 (2026-11-29)
 
 Correctness, hardening and performance release based on a full-stack code

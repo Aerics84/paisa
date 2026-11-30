@@ -430,8 +430,13 @@ func isLoopbackHost(host string) bool {
 
 func UnconfiguredLocalOnlyMiddleware(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// Only a fresh, auto-created configuration is locked down. An existing
+		// installation that deliberately runs without user accounts keeps its
+		// previous behaviour; otherwise upgrading would lock LAN/Docker users
+		// out of their own data.
 		if !enforceUnconfiguredLocalOnly.Load() ||
 			deps.Config.HasUserAccounts() ||
+			deps.Config.Initialized() ||
 			isLoopbackOnboardingRequest(c) ||
 			remoteOnboardingAllowed() {
 			c.Next()
@@ -451,7 +456,7 @@ func UnconfiguredLocalOnlyMiddleware(deps Deps) gin.HandlerFunc {
 		}
 
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
-			"error": "Finish configuration from localhost before using the API remotely.",
+			"error": "Paisa is not configured yet. Run `paisa init`, open the UI via localhost, or restart with PAISA_ALLOW_REMOTE_ONBOARDING=1 to finish setup from this address.",
 		})
 	}
 }
