@@ -28,6 +28,7 @@ interface GoalSummary {
 interface UserConfig {
   regional_profile: string;
   tax_regime: string;
+  ledger_cli?: string;
   germany_tax: {
     annual_allowance: number;
     capital_income_tax_rate: number;

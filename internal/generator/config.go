@@ -51,7 +51,6 @@ db_path: '%s'
 regional_profile: %s
 default_currency: %s
 `
-	log.Info("Generating config file: ", configFilePath)
 	journalFilePath := filepath.Join(cwd, "main.ledger")
 	dbFilePath := filepath.Join(cwd, "paisa.db")
 	profile = config.NormalizeRegionalProfile(profile)
@@ -59,15 +58,13 @@ default_currency: %s
 	if profile == config.RegionalProfileGermanyEU {
 		currency = "EUR"
 	}
-	err := os.WriteFile(configFilePath, fmt.Appendf(nil, configTemplate, filepath.Base(journalFilePath), filepath.Base(dbFilePath), profile, currency), 0644)
-	if err != nil {
-		return fmt.Errorf("failed to write config file %s: %w", configFilePath, err)
-	}
 
 	// First-run auto-creation runs before the configuration exists, so it must
 	// never truncate a journal the user already has. O_TRUNC is deliberately
 	// absent: an absent journal is created, an existing one is left untouched.
-	if _, err := os.Stat(journalFilePath); os.IsNotExist(err) {
+	// The journal is validated before the config is written so a failed setup
+	// does not leave behind a config pointing at an unusable path.
+	if info, err := os.Stat(journalFilePath); os.IsNotExist(err) {
 		log.Info("Creating journal file: ", journalFilePath)
 		journalFile, err := os.OpenFile(journalFilePath, os.O_CREATE|os.O_WRONLY, 0644)
 		if err != nil {
@@ -78,6 +75,14 @@ default_currency: %s
 		}
 	} else if err != nil {
 		return fmt.Errorf("failed to inspect journal file %s: %w", journalFilePath, err)
+	} else if !info.Mode().IsRegular() {
+		return fmt.Errorf("journal path %q is not a regular file", journalFilePath)
+	}
+
+	log.Info("Generating config file: ", configFilePath)
+	err := os.WriteFile(configFilePath, fmt.Appendf(nil, configTemplate, filepath.Base(journalFilePath), filepath.Base(dbFilePath), profile, currency), 0644)
+	if err != nil {
+		return fmt.Errorf("failed to write config file %s: %w", configFilePath, err)
 	}
 
 	return nil

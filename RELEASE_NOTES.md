@@ -4,6 +4,25 @@ the GitHub release body. Keep the heading and bullets in sync with the matching
 CHANGELOG section.
 -->
 
+### 0.8.7.3 (2026-12-06)
+
+Feature and hardening release based on upstream and the active forks.
+
+- The editor now offers to create the configured journal when the file is
+  missing, and the server refuses to overwrite an existing one.
+- A new Add Entry dialog builds transactions from date, status, payee,
+  postings, amount, commodity and note, with live preview, auto balancing and
+  autocompletion from the journal.
+- Expense categories can be toggled independently in the monthly and yearly
+  timelines, with All/None controls in the legend.
+- Expense timelines show the amount scale on both sides.
+- First-run setup rejects a directory at the journal path instead of writing a
+  broken configuration.
+- Docker images run as UID/GID `10001:10001` and use `/data/paisa`. Update the
+  mount target and permissions when upgrading; see the installation guide.
+- Docker images are built natively on AMD64 and ARM64 runners and merged into
+  multi-arch manifests.
+
 ### 0.8.7.2 (2026-11-30)
 
 Follow-up to 0.8.7.1: existing installations without user accounts are no

@@ -4,6 +4,32 @@ Releases from 0.8 onwards are fork releases. The 0.7.x sections below
 document the upstream releases this fork builds on; the short-lived
 0.7.5–0.7.6.1 fork bumps are folded into 0.8.
 
+### 0.8.7.3 (2026-12-06)
+
+Feature- und Hardening-Release. Es übernimmt die relevanten Änderungen aus
+Upstream und den aktiven Forks der letzten Woche.
+
+- Neues Journal anlegen: Fehlt die konfigurierte Journaldatei, bietet der
+  Editor jetzt einen Button zum Anlegen an, statt dauerhaft „Loading editor“
+  zu zeigen. Der Server legt die Datei ausschließlich neu an (`O_EXCL`) und
+  überschreibt nichts.
+- Buchungsdialog im Editor: Datum, Status, Empfänger, beliebig viele Buchungen
+  mit Konto, Betrag und Währung, optionale Notiz, Live-Vorschau, automatischer
+  Ausgleich eines leeren Betrags, Vorbelegung der letzten Buchung sowie
+  Konto-/Empfänger-/Währungs-Autovervollständigung. Die Buchung wird in den
+  Editor eingefügt und erst mit „Speichern“ in die Datei geschrieben.
+- Ausgaben-Kategorien lassen sich in den Monats- und Jahres-Timelines einzeln
+  ein- und ausblenden; „Alle“/„Keine“ ergänzen die Legende.
+- Die Betragsachse der Ausgaben-Timelines wird zusätzlich rechts angezeigt.
+- Erstinstallation: Ein Verzeichnis an der Stelle von `main.ledger` wird
+  abgelehnt, statt eine unbrauchbare Konfiguration zu schreiben.
+- Docker-Images laufen standardmäßig als UID/GID `10001:10001` und nutzen
+  `/data/paisa`. Doku und Compose-Beispiel sind aktualisiert; für bestehende
+  Docker-Installationen ist das ein Breaking Change (Mount-Ziel und Rechte
+  anpassen, siehe Installationsanleitung).
+- Docker-Images werden nativ auf AMD64- und ARM64-Runnern gebaut und erst
+  danach zu Multi-Arch-Manifesten zusammengeführt.
+
 ### 0.8.7.2 (2026-11-30)
 
 Follow-up to 0.8.7.1.

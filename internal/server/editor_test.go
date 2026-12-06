@@ -132,6 +132,28 @@ func TestValidateFileRejectsNestedTraversal(t *testing.T) {
 	require.Equal(t, "Invalid file name", errors[0].Message)
 }
 
+func TestCreateLedgerFileRefusesToOverwrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.ledger")
+	require.NoError(t, os.WriteFile(path, []byte("existing"), 0600))
+
+	err := createLedgerFile(path, "new", 0644)
+
+	require.ErrorIs(t, err, os.ErrExist)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "existing", string(content))
+}
+
+func TestCreateLedgerFileWritesContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "main.ledger")
+
+	require.NoError(t, createLedgerFile(path, "2026/01/01 Opening\n", 0644))
+
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "2026/01/01 Opening\n", string(content))
+}
+
 func TestDeleteBackupsDoesNotExpandFilename(t *testing.T) {
 	for _, api := range fileAPIs {
 		t.Run(api.name, func(t *testing.T) {

@@ -54,6 +54,16 @@ func TestMinimalConfigForProfilePreservesExistingJournal(t *testing.T) {
 	assert.Equal(t, existing, journalContent, "auto-created config must not truncate an existing journal")
 }
 
+func TestMinimalConfigForProfileRejectsJournalDirectory(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "main.ledger"), 0o755))
+
+	err := MinimalConfigForProfile(dir, config.RegionalProfileGermanyEU)
+
+	require.Error(t, err)
+	require.NoFileExists(t, filepath.Join(dir, "paisa.yaml"), "setup must fail before writing a config")
+}
+
 func TestMinimalConfigForProfileCreatesMissingJournal(t *testing.T) {
 	dir := t.TempDir()
 	journalPath := filepath.Join(dir, "main.ledger")

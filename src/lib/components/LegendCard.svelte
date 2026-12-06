@@ -1,14 +1,17 @@
 <script lang="ts">
   import * as d3 from "d3";
   import type { Action } from "svelte/action";
+  import { t } from "$lib/i18n";
   import type { Legend } from "$lib/utils";
 
   interface Props {
     clazz?: string;
     legends: Legend[];
+    multiple?: boolean;
+    onSelectAll?: (selected: boolean) => void;
   }
 
-  let { clazz = "", legends }: Props = $props();
+  let { clazz = "", legends, multiple = false, onSelectAll }: Props = $props();
 
   const textureScale = 14;
   const texture: Action<SVGSVGElement, { texture: any }> = (element, props) => {
@@ -26,6 +29,18 @@
   };
 
   let selectedLegend: Legend | null = $state(null);
+  // The legends are mutated in place by the chart owners, so bump a version
+  // after every interaction to re-evaluate the derived button states.
+  let version = $state(0);
+
+  const allSelected = $derived.by(() => {
+    const _version = version;
+    return legends.length > 0 && legends.every((legend) => legend.selected !== false);
+  });
+  const noneSelected = $derived.by(() => {
+    const _version = version;
+    return legends.length > 0 && legends.every((legend) => legend.selected === false);
+  });
 
   function onClick(legend: Legend) {
     if (!legend.onClick) {
@@ -33,6 +48,12 @@
     }
 
     legend.onClick(legend);
+    version++;
+
+    if (multiple) {
+      return;
+    }
+
     if (selectedLegend == legend) {
       // toggle
       legend.selected = false;
@@ -43,15 +64,42 @@
       selectedLegend = legend;
     }
   }
+
+  function selectAll(selected: boolean) {
+    onSelectAll?.(selected);
+    version++;
+  }
 </script>
 
 <div class="flex flex-wrap justify-start gap-x-4 gap-y-2 min-w-0 {clazz}">
+  {#if multiple && onSelectAll && legends.length > 0}
+    <div class="buttons has-addons mb-0 flex-nowrap">
+      <button
+        class="button is-small mb-0"
+        disabled={allSelected}
+        onclick={() => selectAll(true)}
+        type="button"
+      >
+        {$t("common.all")}
+      </button>
+      <button
+        class="button is-small mb-0"
+        disabled={noneSelected}
+        onclick={() => selectAll(false)}
+        type="button"
+      >
+        {$t("common.none")}
+      </button>
+    </div>
+  {/if}
   {#each legends as legend}
     {#if legend.onClick}
       <button
         class="legend-box legend-box-button flex flex-col p-1.5 gap-2 cursor-pointer shrink-0"
+        class:selected={!multiple && selectedLegend == legend}
+        class:deselected={multiple && legend.selected === false}
+        aria-pressed={multiple ? legend.selected !== false : undefined}
         onclick={() => onClick(legend)}
-        class:selected={selectedLegend == legend}
         type="button"
       >
         {#if legend.texture}
@@ -117,5 +165,13 @@
   .legend-box-button {
     background: none;
     border: none;
+  }
+
+  .deselected {
+    opacity: 0.35;
+  }
+
+  .deselected .legend-label {
+    text-decoration: line-through;
   }
 </style>

@@ -27,7 +27,7 @@
   import { t } from "$lib/i18n";
 
   let detailScope = writable(ROOT_EXPENSE_SCOPE);
-  let timelineGroup = writable<string | null>(null);
+  let timelineGroup = writable<string[] | null>(null);
   let z = $state<d3.ScaleOrdinal<string, string, never>>();
   let renderer = $state<((ps: Posting[], scope?: string) => void) | undefined>();
   let expenses = $state<Posting[]>();
@@ -38,6 +38,7 @@
   let destroy = $state<(() => void) | undefined>();
 
   let legends = $state<Legend[]>([]);
+  let selectAll = $state<((selected: boolean) => void) | undefined>();
 
   let taxRate = $state("");
   let netIncome = $state("");
@@ -120,7 +121,7 @@
     } = await getExpense());
 
     setAllowedDateRange(_.map(expenses, (e) => e.date));
-    ({ z, destroy, legends } = renderMonthlyExpensesTimeline(
+    ({ z, destroy, legends, selectAll } = renderMonthlyExpensesTimeline(
       expenses,
       timelineGroup,
       month,
@@ -268,7 +269,7 @@
               <div class="px-4 pb-1 is-size-7 has-text-grey">
                 {$t("expense.trendFilterHint")}
               </div>
-              <LegendCard {legends} clazz="ml-4 overflow-x-auto" />
+              <LegendCard {legends} multiple onSelectAll={selectAll} clazz="ml-4 overflow-x-auto" />
               <svg id="d3-monthly-expense-timeline" width="100%" height="400" />
             </div>
           </div>

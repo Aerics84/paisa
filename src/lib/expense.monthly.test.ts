@@ -89,8 +89,8 @@ describe("monthly expense timeline interactions", () => {
     mountTimeline();
   });
 
-  test("timeline legend filtering stays independent from monthly detail scope", () => {
-    const timelineGroup = writable<string | null>(null);
+  test("timeline categories toggle independently and support all/none", () => {
+    const timelineGroups = writable<string[] | null>(null);
     const selectedMonth = writable("2099-01");
     const detailScope = writable(ROOT_EXPENSE_SCOPE);
     const dateRange = writable({
@@ -98,25 +98,44 @@ describe("monthly expense timeline interactions", () => {
       to: dayjs("2026-12-31")
     });
 
-    const { legends, destroy } = renderMonthlyExpensesTimeline(
+    const { legends, selectAll, destroy } = renderMonthlyExpensesTimeline(
       postings,
-      timelineGroup,
+      timelineGroups,
       selectedMonth,
       dateRange
     );
 
     const foodLegend = legends.find((legend) => String(legend.label).includes("Food"));
+    const carLegend = legends.find((legend) => String(legend.label).includes("Car"));
     expect(foodLegend).toBeDefined();
+    expect(carLegend).toBeDefined();
+    expect(foodLegend?.selected).not.toBe(false);
+    expect(carLegend?.selected).not.toBe(false);
+
+    foodLegend?.onClick?.(foodLegend);
+
+    expect(get(timelineGroups)).toEqual(["Car"]);
+    expect(foodLegend?.selected).toBe(false);
+    expect(carLegend?.selected).not.toBe(false);
+    expect(get(detailScope)).toBe(ROOT_EXPENSE_SCOPE);
 
     const barFills = Array.from(
       document.querySelectorAll("#d3-monthly-expense-timeline g[fill]")
     ).map((node) => node.getAttribute("fill"));
-    expect(barFills).toContain(foodLegend?.color);
+    expect(barFills).not.toContain(foodLegend?.color);
+    expect(barFills).toContain(carLegend?.color);
 
     foodLegend?.onClick?.(foodLegend);
+    expect(get(timelineGroups)).toBeNull();
+    expect(foodLegend?.selected).not.toBe(false);
 
-    expect(get(timelineGroup)).toBe("Food");
-    expect(get(detailScope)).toBe(ROOT_EXPENSE_SCOPE);
+    selectAll(false);
+    expect(get(timelineGroups)).toEqual([]);
+    expect(legends.every((legend) => legend.selected === false)).toBe(true);
+
+    selectAll(true);
+    expect(get(timelineGroups)).toBeNull();
+    expect(legends.every((legend) => legend.selected !== false)).toBe(true);
 
     const firstBar = document.querySelector("#d3-monthly-expense-timeline rect");
     expect(firstBar).toBeTruthy();
@@ -124,11 +143,7 @@ describe("monthly expense timeline interactions", () => {
     firstBar?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(get(selectedMonth)).not.toBe("2099-01");
-    expect(get(timelineGroup)).toBe("Food");
     expect(get(detailScope)).toBe(ROOT_EXPENSE_SCOPE);
-
-    foodLegend?.onClick?.(foodLegend);
-    expect(get(timelineGroup)).toBeNull();
 
     destroy();
   });

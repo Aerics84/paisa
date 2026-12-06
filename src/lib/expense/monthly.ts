@@ -150,19 +150,20 @@ export function resolveExpenseColor(z: d3.ScaleOrdinal<string, string, never>, s
 
 export function renderMonthlyExpensesTimeline(
   postings: Posting[],
-  selectedGroupStore: Writable<string | null>,
+  selectedGroupsStore: Writable<string[] | null>,
   monthStore: Writable<string>,
   dateRangeStore: Readable<{ from: Dayjs; to: Dayjs }>
 ): {
   z: d3.ScaleOrdinal<string, string, never>;
   destroy: Unsubscriber;
   legends: Legend[];
+  selectAll: (selected: boolean) => void;
 } {
   const id = "#d3-monthly-expense-timeline";
   const timeFormat = "MMM-YYYY";
   const MAX_BAR_WIDTH = rem(40);
   const svg = d3.select(id),
-    margin = { top: rem(15), right: rem(30), bottom: rem(60), left: rem(40) },
+    margin = { top: rem(15), right: rem(40), bottom: rem(60), left: rem(40) },
     width =
       document.getElementById(id.substring(1)).parentElement.clientWidth -
       margin.left -
@@ -192,7 +193,10 @@ export function renderMonthlyExpensesTimeline(
       destroy: () => {
         // void
       },
-      legends: []
+      legends: [],
+      selectAll: () => {
+        // void
+      }
     };
   }
 
@@ -279,6 +283,7 @@ export function renderMonthlyExpensesTimeline(
 
   const xAxis = g.append("g").attr("class", "axis x");
   const yAxis = g.append("g").attr("class", "axis y");
+  const yAxisRight = g.append("g").attr("class", "axis y");
 
   const bars = g.append("g");
   const line1 = g
@@ -302,15 +307,15 @@ export function renderMonthlyExpensesTimeline(
     typeof (document.createElementNS("http://www.w3.org/2000/svg", "g") as SVGGElement).transform
       ?.baseVal?.consolidate === "function";
 
-  const render = (selectedGroup: string | null, dateRange: { from: Dayjs; to: Dayjs }) => {
-    const allowedGroups = selectedGroup ? [selectedGroup] : groups;
+  const render = (selectedGroups: string[] | null, dateRange: { from: Dayjs; to: Dayjs }) => {
+    const allowedGroups = selectedGroups === null ? groups : selectedGroups;
     const allowedPoints = _.filter(
       points,
       (p) => p.timestamp.isSameOrBefore(dateRange.to) && p.timestamp.isSameOrAfter(dateRange.from)
     );
     const sum = (p: Point) => _.sum(_.map(allowedGroups, (k) => p[k]));
     x.domain(allowedPoints.map((p) => p.month));
-    y.domain([0, d3.max(allowedPoints, sum)]);
+    y.domain([0, d3.max(allowedPoints, sum) ?? 0]);
 
     const animate = !firstRender && supportsSvgTransformTransitions;
     const t = animate ? svg.transition().duration(750) : null;
@@ -334,6 +339,10 @@ export function renderMonthlyExpensesTimeline(
 
     const yAxisTarget: any = t ? yAxis.transition(t) : yAxis;
     yAxisTarget.call(d3.axisLeft(y).tickSize(-width).tickFormat(formatCurrencyCrude));
+
+    const yAxisRightSelection = yAxisRight.attr("transform", "translate(" + width + ",0)");
+    const yAxisRightTarget: any = t ? yAxisRightSelection.transition(t) : yAxisRightSelection;
+    yAxisRightTarget.call(d3.axisRight(y).tickFormat(formatCurrencyCrude));
 
     const path = d3
       .line<Point>()
@@ -434,15 +443,6 @@ export function renderMonthlyExpensesTimeline(
       );
   };
 
-  render(get(selectedGroupStore), get(dateRangeStore));
-
-  const dateRangeUnsubscribe = dateRangeStore.subscribe((dateRange) =>
-    render(get(selectedGroupStore), dateRange)
-  );
-  const selectedGroupUnsubscribe = selectedGroupStore.subscribe((selectedGroup) =>
-    render(selectedGroup, get(dateRangeStore))
-  );
-
   const legends = groups.map(
     (group) =>
       ({
@@ -450,22 +450,43 @@ export function renderMonthlyExpensesTimeline(
         color: z(`${ROOT_EXPENSE_SCOPE}:${group}`),
         shape: "square",
         onClick: () => {
-          if (get(selectedGroupStore) === group) {
-            selectedGroupStore.set(null);
-          } else {
-            selectedGroupStore.set(group);
-          }
+          const current = get(selectedGroupsStore);
+          const selected = current === null ? groups : current;
+          const next = selected.includes(group)
+            ? selected.filter((candidate) => candidate !== group)
+            : [...selected, group];
+          selectedGroupsStore.set(next.length === groups.length ? null : next);
         }
       }) as Legend
   );
+
+  const applySelection = (selectedGroups: string[] | null) => {
+    legends.forEach((legend, i) => {
+      legend.selected = selectedGroups === null || selectedGroups.includes(groups[i]);
+    });
+  };
+
+  render(get(selectedGroupsStore), get(dateRangeStore));
+  applySelection(get(selectedGroupsStore));
+
+  const dateRangeUnsubscribe = dateRangeStore.subscribe((dateRange) =>
+    render(get(selectedGroupsStore), dateRange)
+  );
+  const selectedGroupsUnsubscribe = selectedGroupsStore.subscribe((selectedGroups) => {
+    render(selectedGroups, get(dateRangeStore));
+    applySelection(selectedGroups);
+  });
+
+  const selectAll = (selected: boolean) => selectedGroupsStore.set(selected ? null : []);
 
   return {
     z: z,
     destroy: () => {
       dateRangeUnsubscribe();
-      selectedGroupUnsubscribe();
+      selectedGroupsUnsubscribe();
     },
-    legends
+    legends,
+    selectAll
   };
 }
 

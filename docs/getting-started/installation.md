@@ -144,19 +144,54 @@ The default image only supports ledger. `ghcr.io/aerics84/paisa:<version>-hledge
 `ghcr.io/aerics84/paisa:<version>-beancount` or `ghcr.io/aerics84/paisa:<version>-all` image variants
 can be used if you want to use paisa with others.
 
+The container runs as the unprivileged user `10001:10001` and expects its data
+in `/data/paisa`. Make the mounted directory writable for that user (or pass
+`--user` with your own UID/GID):
+
 === "Linux"
 
     ```console
     # mkdir -p /home/john/Documents/paisa/
-    # docker run -p 7500:7500 -v /home/john/Documents/paisa/:/root/Documents/paisa/ ghcr.io/aerics84/paisa:latest
+    # sudo chown -R 10001:10001 /home/john/Documents/paisa/
+    # docker run -p 7500:7500 -v /home/john/Documents/paisa/:/data/paisa/ ghcr.io/aerics84/paisa:latest
+    ```
+
+    If the directory is already owned by your user, keep it that way and run
+    the container with your own IDs instead (the log file needs to be disabled
+    because the container's home directory is not writable then):
+
+    ```console
+    # docker run --user "$(id -u):$(id -g)" -e PAISA_DISABLE_LOG_FILE=true -p 7500:7500 -v /home/john/Documents/paisa/:/data/paisa/ ghcr.io/aerics84/paisa:latest
     ```
 
 === "Mac"
 
     ```console
     # mkdir -p /Users/john/Documents/paisa/
-    # docker run -p 7500:7500 -v /Users/john/Documents/paisa/:/root/Documents/paisa/ ghcr.io/aerics84/paisa:latest
+    # docker run -p 7500:7500 -v /Users/john/Documents/paisa/:/data/paisa/ ghcr.io/aerics84/paisa:latest
     ```
+
+=== "Docker Compose"
+
+    ```yaml
+    services:
+      paisa:
+        image: ghcr.io/aerics84/paisa:latest
+        user: "1000:1000" # Match the UID:GID that owns ./paisa-data
+        environment:
+          - PAISA_DISABLE_LOG_FILE=true
+        ports:
+          - "7500:7500"
+        volumes:
+          - ./paisa-data:/data/paisa
+    ```
+
+!!! note "Upgrading from the old layout"
+
+    Images before 0.8.7.3 ran as root and stored data in
+    `/root/Documents/paisa`. Keep the same host directory, change the container
+    mount destination to `/data/paisa` and make sure UID/GID `10001:10001` can
+    write to it. Paths relative to `paisa.yaml` do not change.
 
 On the first run Paisa offers a short setup wizard. The setup request is
 accepted only from localhost by default, which a browser reaching the container
@@ -166,7 +201,7 @@ address, not loopback). Choose one of these options:
 - Generate the starter content in the mounted volume before serving:
 
   ```console
-  # docker run --rm -w /root/Documents/paisa -v /home/john/Documents/paisa/:/root/Documents/paisa/ ghcr.io/aerics84/paisa:latest init --regional-profile germany-eu
+  # docker run --rm -w /data/paisa -v /home/john/Documents/paisa/:/data/paisa/ ghcr.io/aerics84/paisa:latest init --regional-profile germany-eu
   ```
 
   Replace the volume path and profile as needed, then start the container as

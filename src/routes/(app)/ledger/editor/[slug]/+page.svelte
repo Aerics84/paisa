@@ -20,7 +20,7 @@
   import { redo, undo } from "@codemirror/commands";
   import type { KeyBinding } from "@codemirror/view";
   import * as toast from "bulma-toast";
-  import type { EditorView } from "codemirror";
+  import { EditorView } from "codemirror";
   import { format } from "$lib/journal";
   import _ from "lodash";
   import { onMount, untrack } from "svelte";
@@ -28,6 +28,8 @@
   import type { PageData } from "./$types";
   import FileTree from "$lib/components/FileTree.svelte";
   import FileModal from "$lib/components/FileModal.svelte";
+  import AddEntryModal from "$lib/components/AddEntryModal.svelte";
+  import { appendSeparator } from "$lib/entry";
   import { readonly } from "../../../../../persisted_store";
   import { page } from "$app/state";
   import { t } from "$lib/i18n";
@@ -245,6 +247,26 @@
     modalOpen = true;
   }
 
+  let addEntryOpen = $state(false);
+  function addEntry(text: string) {
+    if (!editor || !selectedFile) return;
+
+    const doc = editor.state.doc;
+    const insert = appendSeparator(doc.toString()) + text + "\n";
+    const end = doc.length + insert.length;
+    editor.dispatch({
+      changes: { from: doc.length, insert },
+      selection: { anchor: end },
+      effects: EditorView.scrollIntoView(end, { y: "end" })
+    });
+    focus(editor);
+    toast.toast({
+      message: $t("ledger.entry.added", { name: selectedFile.name }),
+      type: "is-success",
+      duration: 5000
+    });
+  }
+
   async function createFile(destinationFile: string) {
     const { saved, message } = await saveEditorFile(
       { name: destinationFile, content: "", operation: "create" },
@@ -282,6 +304,15 @@
   help=""
 />
 
+<AddEntryModal
+  bind:open={addEntryOpen}
+  {accounts}
+  {payees}
+  {commodities}
+  fileName={selectedFile?.name}
+  onadd={addEntry}
+/>
+
 <section class="section tab-editor max-h-screen" style="padding-bottom: 0 !important">
   <div class="container is-fluid">
     <div class="columuns">
@@ -298,6 +329,22 @@
                   <i class="fas fa-file-circle-plus"></i>
                 </span>
                 <span>{$t("common.create")}</span>
+              </button>
+            </p>
+          </div>
+
+          <div class="field has-addons ml-5 mb-0">
+            <p class="control">
+              <button
+                class="button is-small is-success invertable is-light"
+                disabled={!selectedFile || !editor || $readonly}
+                onclick={(_e) => (addEntryOpen = true)}
+                type="button"
+              >
+                <span class="icon is-small">
+                  <i class="fas fa-square-plus"></i>
+                </span>
+                <span>{$t("ledger.entry.add")}</span>
               </button>
             </p>
           </div>

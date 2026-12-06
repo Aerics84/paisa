@@ -19,4 +19,14 @@ describe("LegendCard layout", () => {
     expect(source).toContain("shrink-0");
     expect(source).toContain("min-w-0");
   });
+
+  test("supports independent category toggles with all/none controls", () => {
+    const source = readFileSync(join(__dirname, "LegendCard.svelte"), "utf-8");
+    expect(source).toContain("multiple");
+    expect(source).toContain("onSelectAll");
+    expect(source).toContain("common.all");
+    expect(source).toContain("common.none");
+    expect(source).toContain("deselected");
+    expect(source).toContain("aria-pressed");
+  });
 });

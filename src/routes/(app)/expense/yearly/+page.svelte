@@ -30,6 +30,7 @@
   let currentYearExpenses = $state<Posting[]>([]);
 
   let legends = $state<Legend[]>([]);
+  let selectAll = $state<((selected: boolean) => void) | undefined>();
 
   let income = $state("");
   let netIncome = $state("");
@@ -97,7 +98,7 @@
       dateMax.set(end);
     }
 
-    ({ z, legends } = renderYearlyExpensesTimeline(expenses, groups, year));
+    ({ z, legends, selectAll } = renderYearlyExpensesTimeline(expenses, groups, year));
 
     renderer = renderCurrentExpensesBreakdown(z);
   });
@@ -178,7 +179,7 @@
             {$t("expense.noExpenses")}
           </ZeroState>
 
-          <LegendCard {legends} clazz="ml-4" />
+          <LegendCard {legends} multiple onSelectAll={selectAll} clazz="ml-4 overflow-x-auto" />
           <svg id="d3-yearly-expense-timeline" width="100%" height="500" />
         </div>
       </div>

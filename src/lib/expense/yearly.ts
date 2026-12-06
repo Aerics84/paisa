@@ -145,13 +145,19 @@ export function renderYearlyExpensesTimeline(
   yearStore: Writable<string>
 ) {
   if (_.isEmpty(postings)) {
-    return { z: null, legends: [] };
+    return {
+      z: null,
+      legends: [],
+      selectAll: (_selected: boolean) => {
+        // void
+      }
+    };
   }
 
   const id = "#d3-yearly-expense-timeline";
   const MAX_BAR_WIDTH = 40;
   const svg = d3.select(id),
-    margin = { top: 15, right: 30, bottom: 60, left: 40 },
+    margin = { top: 15, right: 40, bottom: 60, left: 40 },
     width =
       document.getElementById(id.substring(1)).parentElement.clientWidth -
       margin.left -
@@ -240,6 +246,7 @@ export function renderYearlyExpensesTimeline(
 
   const xAxis = g.append("g").attr("class", "axis x");
   const yAxis = g.append("g").attr("class", "axis y");
+  const yAxisRight = g.append("g").attr("class", "axis y");
 
   const bars = g.append("g");
 
@@ -267,6 +274,10 @@ export function renderYearlyExpensesTimeline(
       .style("text-anchor", "end");
 
     yAxis.transition(t).call(d3.axisLeft(y).tickSize(-width).tickFormat(formatCurrencyCrude));
+    yAxisRight
+      .attr("transform", "translate(" + width + ",0)")
+      .transition(t)
+      .call(d3.axisRight(y).tickFormat(formatCurrencyCrude));
 
     bars
       .selectAll("g")
@@ -336,19 +347,27 @@ export function renderYearlyExpensesTimeline(
         label: iconify(group, { group: "Expenses" }),
         color: z(group),
         shape: "square",
+        selected: true,
         onClick: () => {
-          if (selectedGroups.length == 1 && selectedGroups[0] == group) {
-            selectedGroups = groups;
-          } else {
-            selectedGroups = [group];
-          }
-
-          render(selectedGroups);
+          const next = selectedGroups.includes(group)
+            ? selectedGroups.filter((candidate) => candidate !== group)
+            : [...selectedGroups, group];
+          select(next);
         }
       }) as Legend
   );
 
-  return { z, legends };
+  function select(next: string[]) {
+    selectedGroups = next;
+    legends.forEach((legend, i) => {
+      legend.selected = next.includes(groups[i]);
+    });
+    render(selectedGroups);
+  }
+
+  const selectAll = (selected: boolean) => select(selected ? groups : []);
+
+  return { z, legends, selectAll };
 }
 
 export function renderCurrentExpensesBreakdown(z: d3.ScaleOrdinal<string, string, never>) {

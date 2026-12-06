@@ -235,7 +235,14 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 		backupCreated = true
 	}
 
-	err = os.WriteFile(filePath, []byte(file.Content), perm)
+	if file.Operation == "create" {
+		err = createLedgerFile(filePath, file.Content, perm)
+		if os.IsExist(err) {
+			return EditorSaveResponse{Errors: fileErrors(errors), Saved: false, Message: "File already exists"}
+		}
+	} else {
+		err = os.WriteFile(filePath, []byte(file.Content), perm)
+	}
 	if err != nil {
 		log.Warn(err)
 		return EditorSaveResponse{Errors: fileErrors(errors), Saved: false, Message: "Failed to write file"}
@@ -267,6 +274,19 @@ func SaveFile(deps Deps, file LedgerFile) EditorSaveResponse {
 		return EditorSaveResponse{Errors: fileErrors(errors), Saved: true, Message: readErr.Error()}
 	}
 	return EditorSaveResponse{Errors: fileErrors(errors), Saved: true, File: content}
+}
+
+func createLedgerFile(path, content string, perm os.FileMode) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func ValidateFile(file LedgerFile, store *config.Store) EditorValidateResponse {
